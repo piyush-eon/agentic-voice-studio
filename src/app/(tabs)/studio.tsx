@@ -1,6 +1,8 @@
-import { router } from "expo-router";
+import { useUser } from "@clerk/expo";
+import { useQueryClient } from "@tanstack/react-query";
+import { router, useFocusEffect } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { useEffect, useRef, useState, type ComponentRef, type Ref } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentRef, type Ref } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -17,16 +19,21 @@ import { SafeAreaView } from "react-native-screens/experimental";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Timbo } from "@/components/timbo";
+import { VoiceAvatar } from "@/components/voice-avatar";
 import colors from "@/constants/colors";
 import { useCreateProject } from "@/hooks/mutations/use-project-mutations";
 import { useMessagesQuery, useProjectQuery } from "@/hooks/queries/use-projects-query";
 import { useAgent } from "@/hooks/use-agent";
 import { usePlan } from "@/hooks/use-plan";
+import { useVoiceInfo } from "@/hooks/use-voice-info";
+import { isDialogue, parseDialogue } from "@/lib/dialogue";
 import { messageFor } from "@/lib/errors";
+import { queryKeys } from "@/lib/query/keys";
 import { estimateSeconds, wordBudget } from "@/lib/script-guards";
 import { AGENT_MODELS, modelLabel } from "@/lib/services/openrouter";
 import type { Message } from "@/lib/services/messages";
 import { titleFromBrief, type Project } from "@/lib/services/projects";
+import { DEFAULT_VOICE, LIBRARY_VOICES } from "@/lib/voices";
 import { useStudioStore } from "@/store/studio-store";
 
 const userBubble =
@@ -64,6 +71,33 @@ function ScriptText({ script }: { script: string }) {
   );
 }
 
+// A dialogue as one bubble per line, each speaker with the voice picked for them so far
+function DialogueLines({ project }: { project: Project }) {
+  const voiceInfo = useVoiceInfo();
+  const host = useStudioStore((state) => state.voice) ?? DEFAULT_VOICE.id;
+  const guest = useStudioStore((state) => state.guestVoice) ?? LIBRARY_VOICES[1].id;
+  const turns = project.turns ?? parseDialogue(project.script);
+
+  return (
+    <View className="gap-2.5">
+      {turns.map((turn, index) => {
+        const voice = voiceInfo(turn.speaker === "Host" ? host : guest);
+        return (
+          <View key={index} className="flex-row items-start gap-2.5">
+            <VoiceAvatar name={voice.name} color={voice.color} image={voice.image} photoPath={voice.photoPath} size={30} />
+            <View className="flex-1 gap-0.5 rounded-2xl bg-card-muted px-3 py-2">
+              <Text className="text-[13px] text-muted">
+                {turn.speaker} · {voice.name}
+              </Text>
+              <ScriptText script={turn.text} />
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
 function ScriptCard({ project }: { project: Project }) {
   const budget = wordBudget(project.target_seconds);
   // The bar runs to 15% over the budget; the marker is the budget itself
@@ -73,12 +107,14 @@ function ScriptCard({ project }: { project: Project }) {
   return (
     <View className="gap-2.5 rounded-card border border-line bg-card p-3.5">
       <View className="flex-row items-center justify-between">
-        <Text className="text-base font-bold text-ink">Draft v{project.revision}</Text>
+        <Text className="text-base font-bold text-ink">
+          {isDialogue(project) ? "Dialogue" : "Draft"} v{project.revision}
+        </Text>
         <Text className={project.status === "APPROVED" ? okTag : tag}>
-          {project.status === "APPROVED" ? "Approved" : "Saved"}
+          {project.status === "APPROVED" ? "Approved" : isDialogue(project) ? "2 speakers" : "Saved"}
         </Text>
       </View>
-      <ScriptText script={project.script} />
+      {isDialogue(project) ? <DialogueLines project={project} /> : <ScriptText script={project.script} />}
       <View className="gap-1.5">
         <View className="flex-row justify-between">
           <Text className="text-[13px] text-muted">Length</Text>
@@ -209,6 +245,7 @@ function EmptyStudio() {
         onSuccess: (project) => {
           setIdea("");
           useStudioStore.getState().setProjectId(project.id);
+          useStudioStore.getState().markSeen();
         },
         onError: (error) => Alert.alert("Couldn't start the voice-over", messageFor(error)),
       },
@@ -222,8 +259,8 @@ function EmptyStudio() {
         <View className="flex-row items-center gap-3">
           <Timbo state="idle" size={46} />
           <Text className={agentBubble}>
-            Hi, I&apos;m Timbo. Tell me what to voice, like &quot;30s Short on how React Server Components work, use the
-            official docs&quot;. I&apos;ll research it if needed and write the script.
+            Hi, I&apos;m Timbo. Tell me what to voice, like &quot;a 30s Short on why cats sleep so much&quot;, and I&apos;ll
+            write the script.
           </Text>
         </View>
       </ScrollView>
@@ -253,6 +290,10 @@ function StudioSession({ project, messages }: { project: Project; messages: Mess
   };
 
   const busy = agent.error && /busy|free requests/i.test(agent.error.message);
+  // Messages up to Timbo's last reply come before the script; anything sent after it comes below
+  const lastReply = agent.bubbles.map((bubble) => bubble.role).lastIndexOf("assistant");
+  const answered = agent.bubbles.slice(0, lastReply + 1);
+  const pending = agent.bubbles.slice(lastReply + 1);
   const stepCount = agent.progress?.steps.length ?? 0;
 
   return (
@@ -268,8 +309,40 @@ function StudioSession({ project, messages }: { project: Project; messages: Mess
       >
         <Text className={userBubble}>{project.brief}</Text>
 
-        {agent.bubbles.map((bubble) => (
+        {answered.map((bubble) => (
           <Text key={bubble.id} className={bubble.role === "user" ? userBubble : agentBubble}>
+            {bubble.text}
+          </Text>
+        ))}
+
+        {/* The latest draft, right after the reply that saved it. It stays on screen while Timbo works
+            and updates in place when a new draft is saved. On a reopened draft without a saved chat, it
+            comes straight after the brief. */}
+        {!!project.script && <ScriptCard project={project} />}
+
+        {!!project.script && !agent.working && !agent.error && (
+          <View className="flex-row gap-2">
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => input.current?.focus()}
+              className="h-[50px] flex-1 items-center justify-center rounded-button bg-accent-soft active:opacity-80"
+            >
+              <Text className="text-base font-bold text-accent">Revise</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push({ pathname: "/record", params: { projectId: project.id } })}
+              className="h-[50px] flex-[1.4] items-center justify-center rounded-button bg-button active:opacity-80"
+            >
+              <Text className="text-base font-bold text-on-button">
+                {isDialogue(project) ? "Pick voices and record" : "Approve and record"}
+              </Text>
+            </Pressable>
+          </View>
+        )}
+        {/* What you've sent since Timbo's last reply, then his progress or the error */}
+        {pending.map((bubble) => (
+          <Text key={bubble.id} className={userBubble}>
             {bubble.text}
           </Text>
         ))}
@@ -303,6 +376,7 @@ function StudioSession({ project, messages }: { project: Project; messages: Mess
           </>
         )}
 
+        {/* Last, right above the input, so a failed request shows where the reply would have */}
         {agent.error && (
           <View className="gap-3 rounded-card border border-line bg-card p-3.5">
             <View className="flex-row items-center gap-3">
@@ -331,29 +405,6 @@ function StudioSession({ project, messages }: { project: Project; messages: Mess
             </View>
           </View>
         )}
-
-        {/* The latest draft sits under the chat. On a reopened draft the chat starts empty: the saved
-            script is what the agent works from. */}
-        {!!project.script && !agent.working && <ScriptCard project={project} />}
-
-        {!!project.script && !agent.working && (
-          <View className="flex-row gap-2">
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => input.current?.focus()}
-              className="h-[50px] flex-1 items-center justify-center rounded-button bg-accent-soft active:opacity-80"
-            >
-              <Text className="text-base font-bold text-accent">Revise</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => router.push({ pathname: "/record", params: { projectId: project.id } })}
-              className="h-[50px] flex-[1.4] items-center justify-center rounded-button bg-button active:opacity-80"
-            >
-              <Text className="text-base font-bold text-on-button">Approve and record</Text>
-            </Pressable>
-          </View>
-        )}
       </ScrollView>
 
       <Composer
@@ -369,9 +420,26 @@ function StudioSession({ project, messages }: { project: Project; messages: Mess
 }
 
 export default function Studio() {
-  // Opened from New voice-over or a Home draft, or started right here from the empty chat.
-  // Kept in the studio store, so it's still open after visiting another tab.
+  // Opened from New voice-over, Home, the Library or the player, or started right here from the empty chat.
+  // Kept in the studio store, so a draft is still open after visiting another tab.
   const projectId = useStudioStore((state) => state.projectId) ?? undefined;
+  const { user } = useUser();
+  const queryClient = useQueryClient();
+
+  // Coming back to the tab: a draft carries on, anything approved or recorded starts a new chat.
+  // A project just opened from another screen is always shown, whatever its status.
+  useFocusEffect(
+    useCallback(() => {
+      const studio = useStudioStore.getState();
+      if (!studio.projectId) return;
+      if (studio.justOpened) {
+        studio.markSeen();
+        return;
+      }
+      const open = queryClient.getQueryData<Project>(queryKeys.project(user?.id, studio.projectId));
+      if (open && open.status !== "DRAFT") studio.setProjectId(null);
+    }, [queryClient, user?.id]),
+  );
   const { data: project, isLoading } = useProjectQuery(projectId);
   const messages = useMessagesQuery(projectId);
 

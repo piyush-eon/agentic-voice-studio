@@ -1,21 +1,23 @@
 import { router, useFocusEffect } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { useCallback, useState } from "react";
-import { ActionSheetIOS, ActivityIndicator, Alert, Platform, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Platform, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Chip } from "@/components/chip";
 import { SwipeToDelete } from "@/components/swipe-to-delete";
 import { Timbo } from "@/components/timbo";
+import { VoiceAvatar } from "@/components/voice-avatar";
+import { Waveform } from "@/components/waveform";
 import colors from "@/constants/colors";
 import { useConfirmDeleteProject } from "@/hooks/mutations/use-library-mutations";
 import { useLibraryQuery } from "@/hooks/queries/use-projects-query";
-import { useClipFile } from "@/hooks/use-clip-file";
 import { useClipPlayer } from "@/hooks/use-clip-player";
+import { useVoiceInfo } from "@/hooks/use-voice-info";
 import { messageFor } from "@/lib/errors";
 import { findFormat, FORMATS } from "@/lib/formats";
+import type { Generation } from "@/lib/services/generations";
 import type { LibraryProject } from "@/lib/services/projects";
-import { findLibraryVoice } from "@/lib/voices";
 import { useStudioStore } from "@/store/studio-store";
 
 const label = "text-[13px] text-muted";
@@ -26,26 +28,58 @@ function formatDuration(seconds: number | null) {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
 
-// "AI coding agents" → "AI"
-function initials(title: string) {
-  const words = title.split(/\s+/).filter(Boolean);
-  return (words.length > 1 ? words[0][0] + words[1][0] : title.slice(0, 2)).toUpperCase();
+// 36 bars of 3px with 2px gaps; the played part is drawn over it at the same width
+const WAVE_BARS = 36;
+const WAVE_WIDTH = WAVE_BARS * 5 - 2;
+
+// "2026-11-26T…" → "26 Nov"
+function shortDate(iso: string) {
+  return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
-// "Recorded · 0:24", "Draft v2" or "No script yet"
-function projectStatus(project: LibraryProject) {
-  if (project.clip) return `Recorded · ${formatDuration(project.clip.seconds)}`;
-  if (!project.revision) return "No script yet";
-  return `${project.status === "APPROVED" ? "Approved" : "Draft"} v${project.revision}`;
+// The same waveform every time for a project, different between projects
+function seedFor(id: string) {
+  return [...id].reduce((total, char) => total + char.charCodeAt(0), 0);
 }
 
-// Every project in one list. Tap a project to open its chat in Studio; ▶ plays its latest recording.
+// The script as plain words for a preview: no [tags] or Host:/Guest: labels
+function preview(script: string) {
+  return script
+    .replace(/\[[^\]]*\]/g, "")
+    .replace(/^\s*(host|guest)\s*:\s*/gim, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// A waveform that fills with the accent colour as the voice-over plays
+function ProgressWave({ seed, progress }: { seed: number; progress: number }) {
+  return (
+    <View style={{ width: WAVE_WIDTH }}>
+      <Waveform bars={WAVE_BARS} height={28} seed={seed} color={colors.line} />
+      <View className="absolute inset-y-0 left-0 overflow-hidden" style={{ width: `${progress * 100}%` }}>
+        <Waveform bars={WAVE_BARS} height={28} seed={seed} />
+      </View>
+    </View>
+  );
+}
+
+function Stat({ value, title }: { value: string; title: string }) {
+  return (
+    <View className="flex-1 gap-0.5 rounded-tile border border-line bg-card px-3 py-2.5">
+      <Text className="text-[22px] font-extrabold tracking-[-0.4px] text-ink">{value}</Text>
+      <Text className={label}>{title}</Text>
+    </View>
+  );
+}
+
+// Every project in one list. A recorded one opens the player (▶ plays it inline, the chat icon opens its
+// chat); the rest open their chat in Studio.
 export default function Library() {
   const insets = useSafeAreaInsets();
   const library = useLibraryQuery();
   const clips = useClipPlayer();
-  const clipFile = useClipFile();
   const confirmDelete = useConfirmDeleteProject();
+  const voiceInfo = useVoiceInfo();
   const [filter, setFilter] = useState<string>("ALL");
   const [refreshing, setRefreshing] = useState(false);
 
@@ -54,6 +88,9 @@ export default function Library() {
   // Only the formats you've actually used get a chip
   const formats = FORMATS.filter((format) => projects.some((project) => formatOf(project) === format.value));
   const shown = filter === "ALL" ? projects : projects.filter((project) => formatOf(project) === filter);
+  const recorded = projects.filter((project) => project.clip);
+  const totalSeconds = recorded.reduce((total, project) => total + (project.clip?.seconds ?? 0), 0);
+  const draftCount = projects.filter((project) => project.status === "DRAFT").length;
 
   // Stop playing when you leave the tab
   const { pause } = clips;
@@ -73,51 +110,7 @@ export default function Library() {
   const play = (project: LibraryProject) =>
     project.clip && clips.toggle(project.clip).catch((error) => Alert.alert("Couldn't play this voice-over", messageFor(error)));
 
-  const share = async (project: LibraryProject) => {
-    if (!project.clip) return;
-    try {
-      await clipFile.share(project.clip, project.title);
-    } catch (error) {
-      Alert.alert("Couldn't share this voice-over", messageFor(error));
-    }
-  };
-
-  const openMenu = (project: LibraryProject) => {
-    // Recorded projects can also open the full player or be shared
-    const clip = project.clip;
-    const actions = [
-      { text: "Open chat in Studio", onPress: () => openChat(project) },
-      ...(clip
-        ? [
-            { text: "Open player", onPress: () => router.push({ pathname: "/generation/[id]", params: { id: clip.id } }) },
-            { text: "Share MP3", onPress: () => share(project) },
-          ]
-        : []),
-      { text: "Delete project", onPress: () => confirmDelete(project), destructive: true },
-    ];
-
-    if (Platform.OS === "ios") {
-      ActionSheetIOS.showActionSheetWithOptions(
-        {
-          title: project.title,
-          options: [...actions.map((action) => action.text), "Cancel"],
-          destructiveButtonIndex: actions.length - 1,
-          cancelButtonIndex: actions.length,
-        },
-        (index) => actions[index]?.onPress(),
-      );
-    } else {
-      // Android alerts hold at most 3 buttons, so the player stays a tap on ▶ there
-      Alert.alert(
-        project.title,
-        undefined,
-        actions
-          .filter((action) => action.text !== "Open player")
-          .map((action) => ({ text: action.text, onPress: action.onPress, style: action.destructive ? ("destructive" as const) : undefined })),
-        { cancelable: true },
-      );
-    }
-  };
+  const openPlayer = (clip: Generation) => router.push({ pathname: "/generation/[id]", params: { id: clip.id } });
 
   return (
     <View className="flex-1 bg-background">
@@ -155,6 +148,12 @@ export default function Library() {
           </View>
         ) : (
           <>
+            <View className="flex-row gap-2.5">
+              <Stat value={String(recorded.length)} title="Recorded" />
+              <Stat value={formatDuration(totalSeconds)} title="Of audio" />
+              <Stat value={String(draftCount)} title={draftCount === 1 ? "Draft" : "Drafts"} />
+            </View>
+
             {formats.length > 1 && (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} className="grow-0" contentContainerClassName="gap-2">
                 <Chip label="All" selected={filter === "ALL"} onPress={() => setFilter("ALL")} />
@@ -166,9 +165,90 @@ export default function Library() {
 
             {shown.map((project) => {
               const clip = project.clip;
-              const voice = findLibraryVoice(clip?.voice);
-              const playing = !!clip && clips.playingId === clip.id;
-              const progress = clip ? clips.progress(clip.id) : 0;
+              const meta = [findFormat(project.format).label, project.speakers === 2 ? "2 voices" : null, shortDate(project.updated_at)]
+                .filter(Boolean)
+                .join(" · ");
+
+              if (clip) {
+                const playing = clips.playingId === clip.id;
+                const progress = clips.progress(clip.id);
+                // Each speaker once: both voices of a dialogue, or the one voice
+                const voiceIds = [...new Set(clip.turns?.length ? clip.turns.map((turn) => turn.voice) : [clip.voice])];
+                return (
+                  <SwipeToDelete key={project.id} onDelete={() => confirmDelete(project)}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={project.title}
+                      accessibilityHint="Opens the player"
+                      onPress={() => openPlayer(clip)}
+                      className="gap-3 rounded-tile border border-line bg-card p-3.5 active:opacity-80"
+                    >
+                      <View className="flex-row items-center gap-3">
+                        <View className="flex-row">
+                          {voiceIds.map((voiceId, index) => {
+                            const voice = voiceInfo(voiceId);
+                            return (
+                              <View key={voiceId} className={`rounded-full border-2 border-card ${index ? "-ml-3" : ""}`}>
+                                <VoiceAvatar name={voice.name} color={voice.color} image={voice.image} photoPath={voice.photoPath} size={40} />
+                              </View>
+                            );
+                          })}
+                        </View>
+                        <View className="flex-1 gap-0.5">
+                          <Text className="text-base font-bold text-ink" numberOfLines={1}>
+                            {project.title}
+                          </Text>
+                          <Text className={label} numberOfLines={1}>
+                            {voiceIds.map((voiceId) => voiceInfo(voiceId).name).join(" & ")} · {meta}
+                          </Text>
+                        </View>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Open chat"
+                          onPress={() => openChat(project)}
+                          hitSlop={8}
+                          className="h-9 w-9 items-center justify-center rounded-full bg-accent-soft active:opacity-80"
+                        >
+                          <SymbolView name={{ ios: "bubble.left.and.text.bubble.right", android: "forum" }} size={16} tintColor={colors.accent} />
+                        </Pressable>
+                      </View>
+
+                      <View className="flex-row items-center gap-3 rounded-2xl bg-card-muted p-2">
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={playing ? "Pause the voice-over" : "Play the voice-over"}
+                          onPress={() => play(project)}
+                          disabled={clips.loadingId === clip.id}
+                          hitSlop={6}
+                          className="h-10 w-10 items-center justify-center rounded-full bg-button active:opacity-80"
+                        >
+                          {clips.loadingId === clip.id ? (
+                            <ActivityIndicator color={colors["on-button"]} />
+                          ) : (
+                            <SymbolView
+                              name={playing ? { ios: "pause.fill", android: "pause" } : { ios: "play.fill", android: "play_arrow" }}
+                              size={15}
+                              tintColor={colors["on-button"]}
+                            />
+                          )}
+                        </Pressable>
+                        <View className="flex-1 items-center">
+                          <ProgressWave seed={seedFor(project.id)} progress={progress} />
+                        </View>
+                        {/* Counts up while playing, otherwise the full length */}
+                        <Text className="w-10 text-right text-[13px] font-semibold text-muted" style={{ fontVariant: ["tabular-nums"] }}>
+                          {formatDuration(progress > 0 ? progress * (clip.seconds ?? 0) : clip.seconds)}
+                        </Text>
+                      </View>
+
+                    </Pressable>
+                  </SwipeToDelete>
+                );
+              }
+
+              // Not recorded yet: a peek at the script, and where to pick it up
+              const draft = project.status === "DRAFT";
+              const text = preview(project.script);
               return (
                 <SwipeToDelete key={project.id} onDelete={() => confirmDelete(project)}>
                   <Pressable
@@ -176,55 +256,42 @@ export default function Library() {
                     accessibilityLabel={project.title}
                     accessibilityHint="Opens the chat in Studio"
                     onPress={() => openChat(project)}
-                    className="flex-row items-center gap-3 rounded-card border border-line bg-card p-3 active:opacity-80"
+                    className="gap-2.5 rounded-tile border border-line bg-card p-3.5 active:opacity-80"
                   >
-                    <View
-                      className="h-12 w-12 items-center justify-center rounded-button"
-                      style={{ backgroundColor: clip ? (voice?.color ?? colors.button) : colors["card-muted"] }}
-                    >
-                      <Text className={`text-[15px] font-extrabold ${clip ? "text-white" : "text-muted"}`}>{initials(project.title)}</Text>
-                    </View>
-
-                    <View className="flex-1 gap-1">
-                      <Text className="text-base font-bold text-ink" numberOfLines={1}>
-                        {project.title}
-                      </Text>
-                      {/* Fills in as the voice-over plays */}
-                      {clip && (
-                        <View className="h-1 overflow-hidden rounded-full bg-line">
-                          <View className="h-full bg-accent" style={{ width: `${progress * 100}%` }} />
-                        </View>
-                      )}
-                      <Text className={label} numberOfLines={1}>
-                        {findFormat(project.format).label} · {project.target_seconds}s · {projectStatus(project)}
-                      </Text>
-                    </View>
-
-                    {clip ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={playing ? "Pause the voice-over" : "Play the voice-over"}
-                        onPress={() => play(project)}
-                        disabled={clips.loadingId === clip.id}
-                        hitSlop={6}
-                        className="h-10 w-10 items-center justify-center rounded-full bg-button active:opacity-80"
+                    <View className="flex-row items-center gap-3">
+                      <View className={`h-10 w-10 items-center justify-center rounded-button ${draft ? "bg-warn-soft" : "bg-ok-soft"}`}>
+                        <SymbolView
+                          name={draft ? { ios: "pencil.line", android: "edit" } : { ios: "checkmark", android: "check" }}
+                          size={17}
+                          tintColor={draft ? colors.warn : colors.ok}
+                        />
+                      </View>
+                      <View className="flex-1 gap-0.5">
+                        <Text className="text-base font-bold text-ink" numberOfLines={1}>
+                          {project.title}
+                        </Text>
+                        <Text className={label} numberOfLines={1}>
+                          {meta} · {project.revision ? `v${project.revision}` : "no script yet"}
+                        </Text>
+                      </View>
+                      <Text
+                        className={`overflow-hidden rounded-tag px-2 py-[3px] text-xs font-bold ${draft ? "bg-warn-soft text-warn" : "bg-ok-soft text-ok"}`}
                       >
-                        {clips.loadingId === clip.id ? (
-                          <ActivityIndicator color={colors["on-button"]} />
-                        ) : (
-                          <SymbolView
-                            name={playing ? { ios: "pause.fill", android: "pause" } : { ios: "play.fill", android: "play_arrow" }}
-                            size={16}
-                            tintColor={colors["on-button"]}
-                          />
-                        )}
-                      </Pressable>
-                    ) : (
-                      <Text className="overflow-hidden rounded-tag bg-warn-soft px-2 py-[3px] text-xs font-bold text-warn">Draft</Text>
-                    )}
+                        {draft ? "Draft" : "Approved"}
+                      </Text>
+                    </View>
 
-                    <Pressable accessibilityRole="button" accessibilityLabel="More" onPress={() => openMenu(project)} hitSlop={10}>
-                      <SymbolView name={{ ios: "ellipsis", android: "more_horiz" }} size={20} tintColor={colors.muted} />
+                    <Text className="text-sm leading-5 text-muted" numberOfLines={2}>
+                      {text || "Timbo hasn't written this one yet."}
+                    </Text>
+
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => openChat(project)}
+                      className="h-10 flex-row items-center justify-center gap-1.5 rounded-button bg-accent-soft active:opacity-80"
+                    >
+                      <SymbolView name={{ ios: "bubble.left.and.text.bubble.right", android: "forum" }} size={15} tintColor={colors.accent} />
+                      <Text className="text-sm font-bold text-accent">{draft ? "Continue in chat" : "Open chat to record"}</Text>
                     </Pressable>
                   </Pressable>
                 </SwipeToDelete>

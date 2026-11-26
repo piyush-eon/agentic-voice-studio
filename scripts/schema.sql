@@ -46,9 +46,10 @@ create table projects (
   brief text not null default '', -- the user's first request, kept for revisions
   format text not null default 'VOICEOVER', -- 'SHORT' | 'EXPLAINER' | 'NARRATION' | 'STORY' | 'AD' | 'PODCAST_INTRO' (src/lib/formats.ts)
   target_seconds integer not null default 30, -- the length meter and word budget
+  speakers smallint not null default 1, -- 1, or 2 for a Host and Guest dialogue (any format)
   status text not null default 'DRAFT', -- 'DRAFT' | 'APPROVED'
   script text not null default '',
-  turns jsonb, -- dialogue only: [{ speaker, voice, text }]
+  turns jsonb, -- dialogue only: [{ speaker: 'Host' | 'Guest', text }]
   word_count integer not null default 0,
   revision integer not null default 0, -- +1 on every save_script, shown as v1, v2
   approved_at timestamp with time zone, -- null until approved in the Approve sheet
@@ -91,8 +92,9 @@ create table voices (
   user_id text not null references users(clerk_id) on delete cascade,
   name text not null,
   color text,
-  fish_voice_id text,
-  clip_path text, -- the recorded sample in Storage
+  fish_voice_id text, -- unused: Fish clones from the sample on every request
+  clip_path text, -- the recorded sample in Storage: <user_id>/voices/<id>/sample.m4a, next to preview.mp3
+  photo_path text, -- optional: photo.jpg in the same folder
   created_at timestamp with time zone default now()
 );
 
@@ -111,8 +113,9 @@ create table generations (
   id uuid default gen_random_uuid() primary key,
   user_id text not null references users(clerk_id) on delete cascade,
   project_id uuid not null references projects(id) on delete cascade,
-  voice text not null, -- a library voice key or a voices.id
+  voice text not null, -- a library voice key or a voices.id (the Host's, for a dialogue)
   script text not null,
+  turns jsonb, -- dialogue only: [{ speaker, voice, text }], each line with its voice
   status text not null default 'PENDING', -- 'PENDING' | 'RUNNING' | 'DONE' | 'FAILED'
   model text,
   generation_id text, -- OpenRouter's id, used to look up the cost
@@ -150,9 +153,10 @@ on usage_events for all
 using (user_id = auth.jwt()->>'sub')
 with check (user_id = auth.jwt()->>'sub');
 
--- ── Storage: recorded MP3s ───────────────────────────────────────────────
+-- ── Storage: recorded MP3s and voice samples ─────────────────────────────
 -- A private bucket. Each user's files live in a folder named after their Clerk
--- user id (audio/<user_id>/<generation_id>.mp3), and only they can reach it.
+-- user id (audio/<user_id>/<generation_id>.mp3, and audio/<user_id>/voices/<voice_id>/
+-- for a clone), and only they can reach it.
 
 insert into storage.buckets (id, name, public)
 values ('audio', 'audio', false)

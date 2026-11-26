@@ -1,18 +1,30 @@
 import { useUser } from "@clerk/expo";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-import { useVoicesQuery } from "@/hooks/queries/use-voices-query";
 import { useSupabase } from "@/hooks/use-supabase";
 import { saveAudio } from "@/lib/audio-cache";
+import { loadReference } from "@/lib/clone-reference";
 import { queryKeys } from "@/lib/query/keys";
 import { updateGeneration, uploadAudio, type Generation } from "@/lib/services/generations";
-import { createSpeech } from "@/lib/services/openrouter";
+import { createSpeech, SPEECH_MODEL, type VoiceReference } from "@/lib/services/openrouter";
 import { logUsage } from "@/lib/services/usage";
+import { getVoices } from "@/lib/services/voices";
 import { findLibraryVoice } from "@/lib/voices";
 import { useStudioStore } from "@/store/studio-store";
 
 // Fish returns 128 kbps MP3, so the file size gives the length without decoding it
 const MP3_BYTES_PER_SECOND = 128_000 / 8;
+
+// Fish's MP3s are bare frames with no header, so clips join by putting their bytes one after another
+function joinMp3(parts: ArrayBuffer[]) {
+  const joined = new Uint8Array(parts.reduce((total, part) => total + part.byteLength, 0));
+  let offset = 0;
+  for (const part of parts) {
+    joined.set(new Uint8Array(part), offset);
+    offset += part.byteLength;
+  }
+  return joined.buffer;
+}
 
 // Records an approved script: Fish TTS (free model), cache the MP3 on the phone, upload it to Storage,
 // then mark the row DONE and log one TTS use. A failure marks the row FAILED and isn't counted.
@@ -21,20 +33,51 @@ export function useGenerateAudio() {
   const { user } = useUser();
   const supabase = useSupabase();
   const queryClient = useQueryClient();
-  const clones = useVoicesQuery().data;
   const speed = useStudioStore((state) => state.speed);
 
   return useMutation({
     mutationFn: async (generation: Generation) => {
       await updateGeneration(supabase, generation.id, { status: "RUNNING", error: null });
 
-      // A library voice id goes straight to Fish; a clone sends its Fish voice id
-      const clone = clones?.find((voice) => voice.id === generation.voice);
-      const voice = findLibraryVoice(generation.voice)?.id ?? clone?.fish_voice_id;
-      if (!voice) throw new Error("That voice isn't ready yet. Pick a library voice.");
+      const clones = await queryClient.ensureQueryData({
+        queryKey: queryKeys.voices(user!.id),
+        queryFn: () => getVoices(supabase, user!.id),
+      });
+      // A clone's sample is loaded once, even when it speaks many dialogue lines
+      const references = new Map<string, Promise<VoiceReference>>();
+      const referenceFor = (voiceId: string) => {
+        const clone = clones.find((voice) => voice.id === voiceId);
+        if (!clone) return null;
+        if (!references.has(voiceId)) references.set(voiceId, loadReference(supabase, clone));
+        return references.get(voiceId)!;
+      };
 
-      // The script's [tags] carry the emotion, so no clip-wide instructions are sent
-      const speech = await createSpeech({ input: generation.script, voice, speed });
+      // One request in one voice: a library voice by its id, a clone by its recorded sample
+      const speak = async (voiceId: string, text: string) => {
+        const library = findLibraryVoice(voiceId);
+        if (library) return createSpeech({ input: text, voice: library.id, speed });
+        const reference = referenceFor(voiceId);
+        if (!reference) throw new Error("That voice was deleted. Pick another one and record again.");
+        return createSpeech({ input: text, reference: await reference, speed });
+      };
+
+      const record = async () => {
+        const turns = generation.turns;
+        // The script's [tags] carry the emotion, so no clip-wide instructions are sent
+        if (!turns?.length) return speak(generation.voice, generation.script);
+
+        // Library voices only: the whole dialogue in one multi-speaker request
+        if (turns.every((turn) => findLibraryVoice(turn.voice))) {
+          return createSpeech({ input: turns.map((turn) => ({ text: turn.text, voice: findLibraryVoice(turn.voice)!.id })), speed });
+        }
+        // Fish won't take a cloned voice in a multi-speaker request ("Reference audio cannot be combined
+        // with multi-speaker input"), so each line is recorded on its own, in order, and the clips joined
+        const parts = [];
+        for (const turn of turns) parts.push(await speak(turn.voice, turn.text));
+        return { audio: joinMp3(parts.map((part) => part.audio)), generationId: parts[0].generationId, model: SPEECH_MODEL };
+      };
+
+      const speech = await record();
       await saveAudio(`generation-${generation.id}`, speech.audio);
       const path = await uploadAudio(supabase, user!.id, generation.id, speech.audio);
 

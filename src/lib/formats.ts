@@ -1,5 +1,5 @@
 // What kind of voice-over a project is. Stored in projects.format; the guide goes into the agent's prompt.
-// Dialogue (two voices) gets its own format when that chapter is built.
+// Any format can be read by one voice or by two (projects.speakers, see lib/dialogue.ts).
 export const FORMATS = [
   {
     value: "SHORT",

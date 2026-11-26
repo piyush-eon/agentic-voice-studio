@@ -1,8 +1,9 @@
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
+import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Platform, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Timbo } from "@/components/timbo";
@@ -11,10 +12,12 @@ import colors from "@/constants/colors";
 import { useAudioUrlQuery, useGenerationQuery } from "@/hooks/queries/use-generations-query";
 import { useGenerateAudio } from "@/hooks/mutations/use-generate-audio";
 import { useClipFile } from "@/hooks/use-clip-file";
+import { useVoiceInfo } from "@/hooks/use-voice-info";
 import { messageFor } from "@/lib/errors";
+import { findFormat } from "@/lib/formats";
+import { countWords } from "@/lib/script-guards";
 import { cachedAudio } from "@/lib/audio-cache";
 import type { GenerationWithProject } from "@/lib/services/generations";
-import { findLibraryVoice } from "@/lib/voices";
 import { useStudioStore } from "@/store/studio-store";
 
 // Recordings already started on this phone, so reopening this screen never records twice
@@ -40,13 +43,76 @@ function Step({ label, state }: { label: string; state: "done" | "running" | "wa
   );
 }
 
+// A voice's picture filling its part of the cover: a library voice's photo or a clone's (signed link),
+// else its colour with a big initial
+function CoverPhoto({ voice }: { voice: ReturnType<ReturnType<typeof useVoiceInfo>> }) {
+  const url = useAudioUrlQuery(voice.image ? null : voice.photoPath).data;
+  const source = voice.image ?? (url ? { uri: url } : null);
+  return (
+    <View className="flex-1 items-center justify-center" style={{ backgroundColor: voice.color }}>
+      {source ? (
+        <Image source={source} style={StyleSheet.absoluteFill} contentFit="cover" />
+      ) : (
+        <Text className="text-[88px] font-extrabold text-white/90">{voice.name[0]}</Text>
+      )}
+    </View>
+  );
+}
+
+// A waveform across the cover that turns solid white as the voice-over plays. The played part is the
+// same waveform clipped to the progress, so it needs the full width measured.
+function ProgressWave({ progress }: { progress: number }) {
+  const [width, setWidth] = useState(0);
+  return (
+    <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+      <Waveform stretch bars={44} height={36} seed={7} color="rgba(255, 255, 255, 0.4)" />
+      <View className="absolute inset-y-0 left-0 overflow-hidden" style={{ width: width * progress }}>
+        <View style={{ width }}>
+          <Waveform stretch bars={44} height={36} seed={7} color="#ffffff" />
+        </View>
+      </View>
+    </View>
+  );
+}
+
+// The lines of the voice-over, each with who says it and where it starts (0 to 1). Fish doesn't return
+// timings, so the position comes from word counts: close enough to follow along, not exact.
+function timeline(generation: GenerationWithProject) {
+  const lines = generation.turns?.length
+    ? generation.turns.map((turn) => ({ voice: turn.voice, text: turn.text }))
+    : (generation.script.match(/[^.!?]+[.!?]*/g) ?? [generation.script]).map((text) => ({ voice: generation.voice, text }));
+  const spoken = lines
+    .map((line) => ({ ...line, text: line.text.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim() }))
+    .filter((line) => line.text);
+  const total = spoken.reduce((sum, line) => sum + countWords(line.text), 0) || 1;
+  let before = 0;
+  return spoken.map((line) => {
+    const start = before / total;
+    before += countWords(line.text);
+    return { ...line, start };
+  });
+}
+
 function Player({ uri, generation }: { uri: string; generation: GenerationWithProject }) {
   const player = useAudioPlayer({ uri });
   const status = useAudioPlayerStatus(player);
-  const voice = findLibraryVoice(generation.voice);
+  const voiceInfo = useVoiceInfo();
+  const voice = voiceInfo(generation.voice);
+  // A dialogue lists both speakers: "Adrian & Hannah"
+  const speakers = generation.turns?.length
+    ? [...new Set(generation.turns.map((turn) => voiceInfo(turn.voice).name))].join(" & ")
+    : null;
   const title = generation.projects?.title ?? "Untitled";
   const duration = status.duration || generation.seconds || 0;
   const progress = duration ? Math.min(status.currentTime / duration, 1) : 0;
+
+  const lines = timeline(generation);
+  const started = status.playing || status.currentTime > 0;
+  // The line being spoken now; before playing, the opening line
+  const current = lines.findLast((line) => line.start <= progress) ?? lines[0];
+  // Each speaker once, in the order they first speak
+  const voiceIds = [...new Set(lines.map((line) => line.voice))];
+  const tag = [findFormat(generation.projects?.format ?? "").label, voiceIds.length > 1 ? "2 voices" : null].filter(Boolean).join(" · ");
 
   const toggle = async () => {
     if (status.playing) return player.pause();
@@ -56,13 +122,36 @@ function Player({ uri, generation }: { uri: string; generation: GenerationWithPr
 
   return (
     <View className="flex-1 justify-center gap-6 px-6">
-      <View
-        className="aspect-square items-center justify-center overflow-hidden rounded-[28px]"
-        style={{ backgroundColor: voice?.color ?? colors.button }}
-      >
-        <Text className="text-[88px] font-extrabold tracking-[-3px] text-white">{title.slice(0, 2).toUpperCase()}</Text>
-        <View className="absolute bottom-4 left-4 right-4">
-          <Waveform stretch bars={44} height={36} seed={7} color="rgba(255, 255, 255, 0.55)" />
+      <View className="aspect-square overflow-hidden rounded-[28px]" style={{ backgroundColor: voice.color }}>
+        {/* One photo, or the two speakers side by side; whoever is talking stays bright */}
+        <View className="flex-1 flex-row">
+          {voiceIds.map((voiceId) => (
+            <View key={voiceId} className="flex-1" style={{ opacity: voiceIds.length > 1 && started && current?.voice !== voiceId ? 0.4 : 1 }}>
+              <CoverPhoto voice={voiceInfo(voiceId)} />
+            </View>
+          ))}
+        </View>
+
+        <View className="absolute inset-x-0 top-0 flex-row justify-between p-4">
+          <Text className="overflow-hidden rounded-tag bg-black/35 px-2 py-[3px] text-xs font-bold text-white">{tag}</Text>
+          {voiceIds.length > 1 && started && current && (
+            <Text className="overflow-hidden rounded-tag bg-black/35 px-2 py-[3px] text-xs font-bold text-white">
+              {voiceInfo(current.voice).name} speaking
+            </Text>
+          )}
+        </View>
+
+        {/* The line being spoken, over a dark fade so it reads on any photo */}
+        <View
+          className="absolute inset-x-0 bottom-0 gap-3 px-4 pb-4 pt-16"
+          style={{ backgroundImage: "linear-gradient(to bottom, rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.72))" }}
+        >
+          {current && (
+            <Text className="text-[17px] font-bold leading-[23px] text-white" numberOfLines={3}>
+              {current.text}
+            </Text>
+          )}
+          <ProgressWave progress={progress} />
         </View>
       </View>
 
@@ -70,7 +159,7 @@ function Player({ uri, generation }: { uri: string; generation: GenerationWithPr
         <Text className="text-[22px] font-extrabold text-ink" numberOfLines={2}>
           {title}
         </Text>
-        <Text className="text-sm text-muted">{voice ? `${voice.name} · ${voice.style}` : "Your voice"}</Text>
+        <Text className="text-sm text-muted">{speakers ? `Dialogue · ${speakers}` : `${voice.name} · ${voice.style}`}</Text>
       </View>
 
       <View className="gap-1.5">
@@ -141,7 +230,8 @@ export default function GenerationScreen() {
     generation?.status === "RUNNING" && !generate.isPending && openedAt - Date.parse(generation.created_at) > STALE_AFTER_MS;
   const failed = generation?.status === "FAILED" || stale;
   const recording = !failed && (generate.isPending || generation?.status === "RUNNING");
-  const voice = findLibraryVoice(generation?.voice);
+  const voiceInfo = useVoiceInfo();
+  const voiceName = generation?.turns?.length ? "two voices" : voiceInfo(generation?.voice).name;
   const done = !!generation && !recording && !failed && !!uri;
 
   // Share and Export both open the share sheet with the MP3 named after the voice-over;
@@ -198,7 +288,7 @@ export default function GenerationScreen() {
           <View className="items-center gap-3">
             <Timbo state="thinking" size={110} />
             <Waveform bars={34} height={44} seed={3} />
-            <Text className="text-xl font-extrabold text-ink">Recording in {voice ? voice.name : "your voice"}…</Text>
+            <Text className="text-xl font-extrabold text-ink">Recording in {voiceName}…</Text>
             <Text className="text-sm text-muted">Usually 5 to 25 seconds</Text>
           </View>
           <View className="gap-2.5 rounded-card border border-line bg-card p-4">

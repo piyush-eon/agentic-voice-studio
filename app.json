@@ -51,7 +51,10 @@
           "microphonePermission": false
         }
       ],
-      "expo-audio",
+      [
+        "expo-audio",
+        { "microphonePermission": "Timbr records a short sample of your voice so it can clone it." }
+      ],
       "expo-sharing"
     ],
     "experiments": {

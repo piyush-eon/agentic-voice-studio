@@ -1,9 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import type { DialogueTurn } from "@/lib/dialogue";
 import type { ProjectFormat } from "@/lib/formats";
 import type { Generation } from "@/lib/services/generations";
-
-export type DialogueTurn = { speaker: string; voice: string; text: string };
 
 export type Project = {
   id: string;
@@ -13,8 +12,11 @@ export type Project = {
   // A format from lib/formats.ts; VOICEOVER on projects made before formats existed
   format: ProjectFormat | "VOICEOVER";
   target_seconds: number;
+  // 1, or 2 for a Host and Guest dialogue
+  speakers: 1 | 2;
   status: "DRAFT" | "APPROVED";
   script: string;
+  // Dialogue only: the script split into Host and Guest turns
   turns: DialogueTurn[] | null;
   word_count: number;
   revision: number;
@@ -23,7 +25,7 @@ export type Project = {
   updated_at: string;
 };
 
-export type NewProject = Pick<Project, "title" | "brief" | "format" | "target_seconds">;
+export type NewProject = Pick<Project, "title" | "brief" | "format" | "target_seconds"> & Partial<Pick<Project, "speakers">>;
 
 // First line of an idea, cut to fit a card. The agent can rename it later.
 export function titleFromBrief(brief: string) {
@@ -62,13 +64,12 @@ export async function createProject(supabase: SupabaseClient, userId: string, pr
   return data as Project;
 }
 
+export type ScriptDraft = Pick<Project, "script" | "speakers" | "turns" | "word_count" | "revision"> & { title?: string };
+
 // The agent's save_script tool lands here: the draft replaces the script and becomes the next revision.
+// It can also switch the project between one and two voices (when you ask for a dialogue in the chat).
 // Any change after approval sends the project back to DRAFT, so it has to be approved again.
-export async function saveScript(
-  supabase: SupabaseClient,
-  projectId: string,
-  draft: { title?: string; script: string; word_count: number; revision: number },
-) {
+export async function saveScript(supabase: SupabaseClient, projectId: string, draft: ScriptDraft) {
   const { data, error } = await supabase
     .from("projects")
     .update({

@@ -12,12 +12,15 @@ import { Timbo } from "@/components/timbo";
 import { Waveform } from "@/components/waveform";
 import colors from "@/constants/colors";
 import { useConfirmDeleteProject } from "@/hooks/mutations/use-library-mutations";
+import { useStartClone } from "@/hooks/mutations/use-voice-mutations";
 import { useLatestGenerationQuery } from "@/hooks/queries/use-generations-query";
-import { useProjectsQuery } from "@/hooks/queries/use-projects-query";
+import { useLibraryQuery } from "@/hooks/queries/use-projects-query";
 import { useUsageQuery } from "@/hooks/queries/use-usage-query";
 import { useVoicesQuery } from "@/hooks/queries/use-voices-query";
 import { useBiometrics } from "@/hooks/use-biometrics";
 import { markAskedToEnable, wasAskedToEnable } from "@/lib/biometrics";
+import { findFormat } from "@/lib/formats";
+import type { LibraryProject } from "@/lib/services/projects";
 import { useStudioStore } from "@/store/studio-store";
 
 const tile = "gap-1.5 rounded-tile border border-line bg-card p-3.5";
@@ -28,6 +31,13 @@ function greeting() {
   if (hour < 12) return "Good morning";
   if (hour < 17) return "Good afternoon";
   return "Good evening";
+}
+
+// Drafts first (they need you), then the rest, newest first within each
+function recentProjects(projects: LibraryProject[]) {
+  const drafts = projects.filter((project) => project.status === "DRAFT");
+  const others = projects.filter((project) => project.status !== "DRAFT");
+  return [...drafts, ...others].slice(0, 4);
 }
 
 // 58 → "0:58"
@@ -42,14 +52,15 @@ export default function Home() {
   const { status: biometrics } = useBiometrics();
   const today = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" });
 
-  const projects = useProjectsQuery();
+  const projects = useLibraryQuery();
   const confirmDelete = useConfirmDeleteProject();
   const usage = useUsageQuery();
   const latest = useLatestGenerationQuery();
   const voices = useVoicesQuery();
+  const startClone = useStartClone();
   const [refreshing, setRefreshing] = useState(false);
 
-  const drafts = projects.data?.filter((project) => project.status === "DRAFT") ?? [];
+  const recent = recentProjects(projects.data ?? []);
   const clone = voices.data?.[0];
   const render = latest.data;
   const loadFailed = projects.isError || usage.isError || latest.isError || voices.isError;
@@ -140,7 +151,7 @@ export default function Home() {
 
           <Pressable
             accessibilityRole="button"
-            onPress={() => router.navigate("/voices")}
+            onPress={clone ? () => router.navigate("/voices") : startClone}
             className={`${tile} flex-1 active:opacity-80`}
           >
             <Text className={label}>Your voice</Text>
@@ -186,39 +197,66 @@ export default function Home() {
           </Pressable>
         )}
 
-        {drafts.length > 0 && (
+        {recent.length > 0 && (
           <>
             <View className="mt-2 flex-row items-baseline justify-between px-1">
-              <Text className="text-lg font-bold text-ink">Drafts</Text>
-              <Text className={label}>{drafts.length}</Text>
+              <Text className="text-lg font-bold text-ink">Recent</Text>
+              <Pressable accessibilityRole="button" onPress={() => router.navigate("/library")} hitSlop={8}>
+                <Text className="text-sm font-semibold text-accent">See all</Text>
+              </Pressable>
             </View>
 
-            {drafts.map((draft) => (
-              <SwipeToDelete key={draft.id} onDelete={() => confirmDelete(draft)}>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => {
-                    useStudioStore.getState().setProjectId(draft.id);
-                    router.navigate("/studio");
-                  }}
-                  className={`${tile} flex-row items-center gap-3 active:opacity-80`}
-                >
-                  <View className="flex-1 gap-0.5">
-                    <Text className="text-base font-bold text-ink" numberOfLines={1}>
-                      {draft.title}
-                    </Text>
-                    <Text className={label}>
-                      {draft.target_seconds}s · {draft.revision ? `v${draft.revision} · waiting for approval` : "No script yet"}
-                    </Text>
-                  </View>
-                  <Text className="overflow-hidden rounded-tag bg-warn-soft px-2 py-[3px] text-xs font-bold text-warn">
-                    Draft
-                  </Text>
-                </Pressable>
-              </SwipeToDelete>
-            ))}
+            {recent.map((project) => {
+              const clip = project.clip;
+              return (
+                <SwipeToDelete key={project.id} onDelete={() => confirmDelete(project)}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityHint="Opens the chat in Studio"
+                    onPress={() => {
+                      useStudioStore.getState().setProjectId(project.id);
+                      router.navigate("/studio");
+                    }}
+                    className={`${tile} flex-row items-center gap-3 active:opacity-80`}
+                  >
+                    <View className="flex-1 gap-0.5">
+                      <Text className="text-base font-bold text-ink" numberOfLines={1}>
+                        {project.title}
+                      </Text>
+                      <Text className={label} numberOfLines={1}>
+                        {findFormat(project.format).label} · {project.target_seconds}s ·{" "}
+                        {project.status === "DRAFT"
+                          ? project.revision
+                            ? `v${project.revision} · waiting for approval`
+                            : "No script yet"
+                          : clip
+                            ? `Recorded · ${formatDuration(clip.seconds ?? 0)}`
+                            : "Approved"}
+                      </Text>
+                    </View>
+                    {project.status === "DRAFT" ? (
+                      <Text className="overflow-hidden rounded-tag bg-warn-soft px-2 py-[3px] text-xs font-bold text-warn">Draft</Text>
+                    ) : clip ? (
+                      // Opens the full player; the row itself opens the chat, as in the Library
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Play ${project.title}`}
+                        onPress={() => router.push({ pathname: "/generation/[id]", params: { id: clip.id } })}
+                        hitSlop={6}
+                        className="h-9 w-9 items-center justify-center rounded-full bg-button active:opacity-80"
+                      >
+                        <SymbolView name={{ ios: "play.fill", android: "play_arrow" }} size={14} tintColor={colors["on-button"]} />
+                      </Pressable>
+                    ) : (
+                      <Text className="overflow-hidden rounded-tag bg-ok-soft px-2 py-[3px] text-xs font-bold text-ok">Approved</Text>
+                    )}
+                  </Pressable>
+                </SwipeToDelete>
+              );
+            })}
           </>
         )}
+
       </ScrollView>
 
       <NewVoiceOverButton />

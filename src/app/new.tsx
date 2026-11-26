@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import {
   ActivityIndicator,
@@ -19,11 +19,17 @@ import { Timbo } from "@/components/timbo";
 import colors from "@/constants/colors";
 import { useCreateProject } from "@/hooks/mutations/use-project-mutations";
 import { messageFor } from "@/lib/errors";
-import { FORMATS, type ProjectFormat } from "@/lib/formats";
+import { findFormat, FORMATS, type ProjectFormat } from "@/lib/formats";
 import { titleFromBrief } from "@/lib/services/projects";
+import { LIBRARY_VOICES } from "@/lib/voices";
 import { useStudioStore } from "@/store/studio-store";
 
 const LENGTHS = ["15s", "30s", "60s"] as const;
+// Separate from the format: any format can be one narrator or a Host and Guest conversation
+const SPEAKERS = [
+  { value: 1, label: "One voice" },
+  { value: 2, label: "Two voices" },
+] as const;
 const SUGGESTIONS = [
   "60s narration: the history of the internet in 5 moments",
   "Podcast intro: this week, why AI coding agents still need humans",
@@ -31,11 +37,16 @@ const SUGGESTIONS = [
 
 const label = "text-[13px] text-muted";
 
+// Opened from the "+" (empty), or from one of Home's ideas (filled in through the params)
 export default function NewVoiceOver() {
   const insets = useSafeAreaInsets();
-  const [idea, setIdea] = useState("");
-  const [format, setFormat] = useState<ProjectFormat>("SHORT");
-  const [length, setLength] = useState<(typeof LENGTHS)[number]>("30s");
+  const params = useLocalSearchParams<{ idea?: string; format?: string; length?: string; speakers?: string }>();
+  const [idea, setIdea] = useState(params.idea ?? "");
+  const [format, setFormat] = useState<ProjectFormat>(findFormat(params.format ?? "SHORT").value);
+  const [length, setLength] = useState<(typeof LENGTHS)[number]>(LENGTHS.find((item) => item === params.length) ?? "30s");
+  const [speakers, setSpeakers] = useState<1 | 2>(params.speakers === "2" ? 2 : 1);
+  const guestVoice = useStudioStore((state) => state.guestVoice) ?? LIBRARY_VOICES[1].id;
+  const setGuestVoice = useStudioStore((state) => state.setGuestVoice);
   const createProject = useCreateProject();
 
   const start = () => {
@@ -50,6 +61,7 @@ export default function NewVoiceOver() {
         brief,
         format,
         target_seconds: parseInt(length, 10),
+        speakers,
       },
       {
         // Closes this modal and opens the Studio tab, where the agent starts writing straight away
@@ -118,9 +130,31 @@ export default function NewVoiceOver() {
         </View>
 
         <View className="gap-2">
-          <Text className={label}>Voice</Text>
-          <VoicePicker />
+          <Text className={label}>Voices</Text>
+          <View className="flex-row flex-wrap gap-2">
+            {SPEAKERS.map((item) => (
+              <Chip key={item.value} label={item.label} selected={speakers === item.value} onPress={() => setSpeakers(item.value)} />
+            ))}
+          </View>
         </View>
+
+        {speakers === 2 ? (
+          <>
+            <View className="gap-2">
+              <Text className={label}>Host</Text>
+              <VoicePicker />
+            </View>
+            <View className="gap-2">
+              <Text className={label}>Guest</Text>
+              <VoicePicker value={guestVoice} onChange={setGuestVoice} />
+            </View>
+          </>
+        ) : (
+          <View className="gap-2">
+            <Text className={label}>Voice</Text>
+            <VoicePicker />
+          </View>
+        )}
 
         <View className="gap-2">
           <Text className={label}>Or try one</Text>

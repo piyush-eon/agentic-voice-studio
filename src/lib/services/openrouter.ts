@@ -24,19 +24,29 @@ function apiKey() {
   return key;
 }
 
-// Errors come back as JSON: { error: { message, code } }
+// The key's 50 free requests a day are used up (not just a busy model). They reset at midnight UTC,
+// and the response says when in X-RateLimit-Reset (milliseconds).
+function isDailyCap(response: Response) {
+  return response.status === 429 && response.headers.get("X-RateLimit-Remaining") === "0";
+}
+
+// Errors come back as JSON: { error: { message, code, metadata } }
 async function errorFrom(response: Response) {
   const body = await response.json().catch(() => null);
   const message: string = body?.error?.message ?? `OpenRouter returned ${response.status}`;
-  if (response.status === 429) {
-    return new Error("The free models are busy or today's free requests are used up. Try again in a bit.");
+  if (isDailyCap(response) || body?.error?.metadata?.limit_source === "openrouter_free_tier_daily") {
+    const reset = Number(response.headers.get("X-RateLimit-Reset"));
+    const time = reset ? new Date(reset).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "midnight UTC";
+    return new Error(`Today's 50 free requests are used up. They come back at ${time}.`);
   }
+  if (response.status === 429) return new Error("The free models are busy right now. Try again in a bit.");
   return new Error(message);
 }
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// Free models get rate-limited, so retry busy responses (429, 503) up to 3 times: 1s, 2s, 4s
+// Free models get rate-limited, so retry busy responses (429, 503) up to 3 times: 1s, 2s, 4s.
+// The daily cap is a 429 too, but it returns straight away.
 async function fetchWithRetry(path: string, body: object) {
   for (let attempt = 0; ; attempt++) {
     const response = await fetch(`${BASE_URL}${path}`, {
@@ -44,7 +54,8 @@ async function fetchWithRetry(path: string, body: object) {
       headers: { Authorization: `Bearer ${apiKey()}`, "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    const busy = response.status === 429 || response.status === 503;
+    // Retrying won't help once the daily free requests are gone
+    const busy = (response.status === 429 && !isDailyCap(response)) || response.status === 503;
     if (!busy || attempt === 3) return response;
     await wait(1000 * 2 ** attempt);
   }
@@ -80,22 +91,33 @@ export async function createChatCompletion({ messages, tools }: { messages: Chat
   };
 }
 
+// One line of a two-voice dialogue; every turn needs its own voice
+export type SpeechTurn = { text: string; voice: string };
+
+// A recorded sample of someone's voice, sent with each request to speak in that voice (cloning).
+// Fish takes the sample instead of a voice id, and won't take one with a multi-speaker input.
+export type VoiceReference = { data: string; format: string };
+
 type SpeechRequest = {
-  // Script text; inline tags like [excited] or [break] are acted out, not read aloud
-  input: string;
-  // A Fish voice id (library voice or clone)
-  voice: string;
+  // Script text, or the turns of a dialogue; inline tags like [excited] or [break] are acted out, not read aloud
+  input: string | SpeechTurn[];
+  // A Fish voice id (library voice); leave it out when sending a reference
+  voice?: string;
+  reference?: VoiceReference;
   // Optional direction for the whole clip, e.g. "energetic, upbeat"
   instructions?: string;
   speed?: number;
 };
 
 // Text to speech. Returns the MP3 bytes and OpenRouter's generation id (used later to look up the cost).
-export async function createSpeech({ input, voice, instructions, speed }: SpeechRequest) {
+export async function createSpeech({ input, voice, reference, instructions, speed }: SpeechRequest) {
   const response = await fetchWithRetry("/audio/speech", {
     model: SPEECH_MODEL,
     input,
     voice,
+    input_references: reference
+      ? [{ type: "input_audio", input_audio: { data: reference.data, format: reference.format } }]
+      : undefined,
     instructions,
     speed,
     // The default is raw PCM, which won't play as an MP3

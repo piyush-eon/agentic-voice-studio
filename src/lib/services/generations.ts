@@ -1,11 +1,19 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import type { Speaker } from "@/lib/dialogue";
+
+// A dialogue line as recorded: who said it and in which voice (a library voice key or a voices.id)
+export type RecordedTurn = { speaker: Speaker; voice: string; text: string };
+
 export type Generation = {
   id: string;
   user_id: string;
   project_id: string;
+  // The Host's voice for a dialogue
   voice: string;
   script: string;
+  // Dialogue only: each line with its voice
+  turns: RecordedTurn[] | null;
   status: "PENDING" | "RUNNING" | "DONE" | "FAILED";
   model: string | null;
   generation_id: string | null;
@@ -22,7 +30,7 @@ export type GenerationWithProject = Generation & { projects: { title: string; fo
 export async function getLatestGeneration(supabase: SupabaseClient, userId: string) {
   const { data, error } = await supabase
     .from("generations")
-    .select("*, projects(title)")
+    .select("*, projects(title, format)")
     .eq("user_id", userId)
     .eq("status", "DONE")
     .order("created_at", { ascending: false })
@@ -53,7 +61,7 @@ export async function getMonthStats(supabase: SupabaseClient, userId: string) {
 export async function getGeneration(supabase: SupabaseClient, generationId: string) {
   const { data, error } = await supabase
     .from("generations")
-    .select("*, projects(title)")
+    .select("*, projects(title, format)")
     .eq("id", generationId)
     .single();
 
@@ -65,11 +73,11 @@ export async function getGeneration(supabase: SupabaseClient, generationId: stri
 export async function startGeneration(
   supabase: SupabaseClient,
   userId: string,
-  { projectId, voice, script }: { projectId: string; voice: string; script: string },
+  { projectId, voice, script, turns }: { projectId: string; voice: string; script: string; turns?: RecordedTurn[] },
 ) {
   const { data, error } = await supabase
     .from("generations")
-    .insert({ user_id: userId, project_id: projectId, voice, script, status: "RUNNING" })
+    .insert({ user_id: userId, project_id: projectId, voice, script, turns: turns ?? null, status: "RUNNING" })
     .select()
     .single();
 

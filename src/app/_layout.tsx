@@ -46,6 +46,7 @@ function RootNavigator() {
         <Stack.Screen name="new" options={{ presentation: "modal" }} />
         <Stack.Screen name="settings" options={{ presentation: "modal" }} />
         <Stack.Screen name="generation/[id]" options={{ presentation: "modal" }} />
+        <Stack.Screen name="clone" options={{ presentation: "modal" }} />
         <Stack.Screen
           name="record"
           options={{ presentation: "formSheet", sheetAllowedDetents: "fitToContents", sheetGrabberVisible: true }}

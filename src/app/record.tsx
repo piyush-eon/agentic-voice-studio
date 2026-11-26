@@ -11,18 +11,19 @@ import { useUsageQuery } from "@/hooks/queries/use-usage-query";
 import { usePlan } from "@/hooks/use-plan";
 import { useSupabase } from "@/hooks/use-supabase";
 import { useUpgrade } from "@/hooks/use-upgrade";
+import { isDialogue, parseDialogue } from "@/lib/dialogue";
 import { messageFor } from "@/lib/errors";
 import { queryKeys } from "@/lib/query/keys";
 import { estimateSeconds } from "@/lib/script-guards";
 import { startGeneration } from "@/lib/services/generations";
 import { approveProject } from "@/lib/services/projects";
-import { DEFAULT_VOICE } from "@/lib/voices";
+import { DEFAULT_VOICE, findLibraryVoice, LIBRARY_VOICES } from "@/lib/voices";
 import { SPEEDS, useStudioStore } from "@/store/studio-store";
 
 const label = "text-[13px] text-muted";
 
 // "Approve and record": voice and speed, with today's limit shown before it's spent. The emotion is
-// already in the script's [tags], planned with the agent.
+// already in the script's [tags], planned with the agent. A dialogue picks a voice for each speaker.
 // Recording approves the script, so only an approved script ever reaches the voice model.
 export default function Record() {
   const { projectId } = useLocalSearchParams<{ projectId: string }>();
@@ -33,8 +34,14 @@ export default function Record() {
   const upgrade = useUpgrade();
   const { data: project } = useProjectQuery(projectId);
   const usage = useUsageQuery();
-  const { voice, speed, setSpeed } = useStudioStore();
+  const { voice, guestVoice, speed, setSpeed, setGuestVoice } = useStudioStore();
   const [busy, setBusy] = useState(false);
+
+  const dialogue = !!project && isDialogue(project);
+  const hostVoice = voice ?? DEFAULT_VOICE.id;
+  const guest = guestVoice ?? LIBRARY_VOICES[1].id;
+  // A cloned voice in a dialogue is recorded line by line (Fish can't mix it into one request)
+  const lineByLine = dialogue && [hostVoice, guest].some((id) => !findLibraryVoice(id));
 
   const record = async () => {
     if (!project || !user) return;
@@ -52,14 +59,23 @@ export default function Record() {
       return;
     }
 
+    if (dialogue && hostVoice === guest) {
+      Alert.alert("Pick two voices", "The Host and the Guest need different voices so you can tell them apart.");
+      return;
+    }
+
     setBusy(true);
     try {
       await approveProject(supabase, project.id);
+      const turns = dialogue
+        ? (project.turns ?? parseDialogue(project.script)).map((turn) => ({ ...turn, voice: turn.speaker === "Host" ? hostVoice : guest }))
+        : undefined;
       const generation = await startGeneration(supabase, user.id, {
         projectId: project.id,
-        voice: voice ?? DEFAULT_VOICE.id,
+        voice: hostVoice,
         // Each recording keeps its own copy, so later edits don't change what this clip says
         script: project.script,
+        turns,
       });
       queryClient.invalidateQueries({ queryKey: queryKeys.projects(user.id) });
       // The Generating screen takes this sheet's place and starts the recording
@@ -81,16 +97,29 @@ export default function Record() {
   return (
     <View className="gap-4 bg-card px-5 pb-10 pt-7">
       <View className="flex-row items-baseline justify-between">
-        <Text className="text-[22px] font-extrabold text-ink">Record this script</Text>
+        <Text className="text-[22px] font-extrabold text-ink">{dialogue ? "Record this dialogue" : "Record this script"}</Text>
         <Text className={label}>
           v{project.revision} · {project.word_count} words
         </Text>
       </View>
 
-      <View className="gap-2">
-        <Text className={label}>Voice</Text>
-        <VoicePicker />
-      </View>
+      {dialogue ? (
+        <>
+          <View className="gap-2">
+            <Text className={label}>Host</Text>
+            <VoicePicker />
+          </View>
+          <View className="gap-2">
+            <Text className={label}>Guest</Text>
+            <VoicePicker value={guest} onChange={setGuestVoice} />
+          </View>
+        </>
+      ) : (
+        <View className="gap-2">
+          <Text className={label}>Voice</Text>
+          <VoicePicker />
+        </View>
+      )}
 
       <View className="gap-2">
         <Text className={label}>Speed</Text>
@@ -105,6 +134,9 @@ export default function Record() {
         <Text className={label}>About {Math.round(estimateSeconds(project.word_count) / speed)}s long</Text>
         <Text className={label}>{usage.data ? `Uses 1 of ${usage.data.left} left today` : " "}</Text>
       </View>
+      {lineByLine && (
+        <Text className={label}>A cloned voice records the dialogue one line at a time, so it takes a little longer.</Text>
+      )}
 
       <Pressable
         accessibilityRole="button"
@@ -117,7 +149,7 @@ export default function Record() {
         ) : (
           <>
             <View className="h-3 w-3 rounded-full bg-white" />
-            <Text className="text-base font-extrabold text-white">Record voice-over</Text>
+            <Text className="text-base font-extrabold text-white">{dialogue ? "Record dialogue" : "Record voice-over"}</Text>
           </>
         )}
       </Pressable>
