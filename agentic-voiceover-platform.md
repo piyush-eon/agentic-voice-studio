@@ -157,7 +157,7 @@ Full logs and scripts: `planning/openrouter/` (`LEARNINGS.md`, `AGENT_LEARNINGS.
 | Backend | **None.** The app calls OpenRouter directly with `EXPO_PUBLIC_OPENROUTER_API_KEY` (agent loop, guards, TTS in `lib/services`). |
 | AI | OpenRouter, no AI SDK; hand-written tool loop |
 | Server state | TanStack Query: projects, messages, voices, library, usage; mutations for agent turns and generation |
-| App state | Zustand: `usePlayerStore` (mini player across tabs), `useStudioStore` (voice, delivery, speed), appearance override |
+| App state | Zustand: `usePlayerStore` (mini player across tabs), `useStudioStore` (voice, speed), appearance override |
 | Effects | `expo-blur`, `@gorhom/bottom-sheet`, Reanimated, Skia (waveforms), `expo-haptics`, `expo-audio` |
 | Subscriptions | Clerk Billing (see Backend Decision) |
 
@@ -238,7 +238,7 @@ Full logs and scripts: `planning/openrouter/` (`LEARNINGS.md`, `AGENT_LEARNINGS.
   4. Home (bento)
   5. Studio (agent chat, step timeline, length meter)
   5b. Studio, models busy: grey error Timbo, amber steps for each busy model, auto-retry 3 times with backoff on 429/503, "Your draft is safe", Cancel / Try now. Only shown when every model in the `models` fallback list fails.
-  6. Approve and record sheet (voice, delivery, speed, quota)
+  6. Approve and record sheet (voice, speed, quota; emotion is already in the script's tags)
   7. Generating: big thinking Timbo, waveform, steps, "Keep Timbr open until it's done."
   8. Player (waveform scrubber, cost)
   9. Library and glass mini player
@@ -256,13 +256,14 @@ Full logs and scripts: `planning/openrouter/` (`LEARNINGS.md`, `AGENT_LEARNINGS.
   - The SQL lives in `scripts/schema.sql`.
   - `src/lib/supabase.ts` (`createClerkSupabaseClient` with `accessToken`), `src/hooks/use-supabase.ts`, `src/hooks/use-user-sync.ts` (upsert on sign-in and on name/photo change, called from the tabs layout).
   - Env: `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_KEY` (publishable key).
-- **Five tables.** Like Outpost, store what the agent produces (script, audio), not the chat.
+- **Six tables.** The agent's output (script, audio) plus the Studio chat. `messages` was dropped on 26 Nov, then brought back the same day so a reopened project shows its conversation.
   - `users`: clerk_id (PK), email, name, image_url. Delete account removes this row first; everything cascades.
   - `projects`: title, brief, format (VOICEOVER | DIALOGUE), target_seconds, status (DRAFT | APPROVED), script, turns (dialogue only), word_count, revision (v1, v2), approved_at.
   - `voices`: clones only (library voices live in code): name, color, fish_voice_id, clip_path.
   - `generations`: project_id, voice (library key or voices.id, not an FK), its own copy of `script`, status (PENDING | RUNNING | DONE | FAILED), model, generation_id, cost_usd, seconds, audio_path, error.
   - `usage_events`: kind (CHAT | TTS | CLONE), model, cost_usd. One row per successful call; no project link, so deleting a project or clip can't reset the daily limit.
-- **Dropped:** `messages` (the Studio chat lives in screen state for the session) and `script_versions` (the script is a column on `projects`).
+  - `messages`: project_id, role (user | assistant), content. Only the user's requests and Timbo's replies; the agent's tool steps aren't kept. Saved after each successful turn.
+- **Dropped:** `script_versions` (the script is a column on `projects`).
 - **Running SQL from the CLI:** `npx supabase db query --remote=<ref> --file scripts/schema.sql` hangs with no output unless it runs inside a terminal; wrap it in `script -q`.
 - **Later:** private Storage buckets for MP3s and clone clips, in the generation chapter.
 
@@ -382,7 +383,7 @@ Everything we hit while building, in order, so the video can show the real fixes
   - `users` has a delete policy; Delete account removes the row first, and every table cascades.
 - **Not needed:** Clerk's "Connect with Supabase" `role` claim step. Wealth worked without it, and so does Timbr.
 - **Schema review (good on-camera moment):** started with 7 tables, cut to 5 after comparing with Outpost.
-  - Dropped `messages`: like Outpost's `useChat`, the chat lives in screen state. We save what the agent produces, not the conversation.
+  - Dropped `messages` at first (like Outpost's `useChat`), then restored: Piyush wanted reopened projects to show their chat.
   - Dropped `script_versions`: the script is a column on `projects`, with a `revision` counter for the "v1, v2" labels. Each `generations` row keeps its own copy of the script.
   - Kept `usage_events`, unlinked from projects, so deleting a clip can't reset the daily limit (Outpost's `AgentPrompt` idea).
 - **The blueprint artifact has an ER diagram** of the final schema, with crow's-foot lines for every foreign key.
@@ -401,7 +402,7 @@ Everything we hit while building, in order, so the video can show the real fixes
   - `src/lib/query/keys.ts`: every key includes the Clerk user id; detail keys start with their list key.
   - `src/lib/services/*`: plain functions that **throw** on error (the fix from Wealth, so `isError` and retry work).
   - `src/hooks/queries/*` and `src/hooks/mutations/*`: `enabled: !!user`, mutations invalidate through the key factory.
-  - `src/store/studio-store.ts`: voice, delivery, speed (not persisted yet).
+  - `src/store/studio-store.ts`: voice and speed (not persisted yet). Delivery chips were dropped on 26 Nov: the script's tags carry the emotion.
 - **Provider** in the root layout above `ClerkProvider`; `queryClient.clear()` on sign out and delete account.
 - **Bug:** `focusManager`/`onlineManager` listeners attached at import crashed the **web** build with "window is not defined" (the web page is server-rendered). Fix: attach them only when `Platform.OS !== "web"`; TanStack handles the browser itself.
 
@@ -446,6 +447,52 @@ Everything we hit while building, in order, so the video can show the real fixes
 - **"The billing feature for users is not enabled for this instance"** from Clerk's API: billing was on, but not for **users**.
 - **Pricing card text:** a feature name had a trailing tab and the Pro description a trailing blank line (cosmetic, from copy-paste).
 - **zsh gotcha:** a loop variable named `path` overwrites `PATH` in zsh, so every command after it is "not found".
+
+### Voices and first sound (free models only)
+- **One OpenRouter key** covers chat and speech (`EXPO_PUBLIC_OPENROUTER_API_KEY`). The key is on the free tier with a $2 spending cap as a safety net.
+- **Free Fish still works** on OpenRouter (tested 26 Nov), even though its catalog page now 404s. The free model is hardcoded for both plans until the credits arrive.
+- **Voices:** no built-in list; `voice` takes any public Fish voice ID. We use 7 of Fish's official "safe to use" AI-designed voices (`src/lib/voices.ts`): Adrian, Hannah, Jordan free; Sarah, Ethan, Laura, Selene Pro.
+- **Emotion is per request, not per voice:** `instructions` for the whole clip, `[tags]` inside the script. The app uses tags only (written by the agent); no Delivery chips. Fish lists 71 tags; the app allows a shortlist of 15.
+- **Previews:** generated once per voice and cached in the phone's cache folder (`expo-file-system` `File`/`Paths`), played with `expo-audio`. They don't count toward the daily limit.
+- **`setAudioModeAsync({ playsInSilentMode: true })`** once in the root layout, or nothing plays with the iPhone's silent switch on.
+- **Free daily cap:** 50 free requests a day per key (shared by every user) until $10 of credits are bought.
+
+### Studio agent and recording (the whole flow)
+- **Flow:** New voice-over creates a project → Studio opens and the agent writes v1 from the brief → "Ask for changes" revises → Approve and record sheet (voice, delivery, speed, today's limit) → Generating screen → player.
+- **Agent** (`src/lib/services/agent.ts`): hand-written tool loop, no SDK, max 5 requests a turn.
+  - `models: [nemotron-3-ultra:free, nemotron-3.5-lightning:free, openrouter/free]`. Tested 26 Nov: the fallback list works (a busy model was skipped, another free Nemotron answered, cost $0).
+  - Tools: `openrouter:web_fetch` (free engine, max 3) and `save_script(title, script)`.
+  - The system prompt always includes the current script, and the last 20 chat messages go with each turn, so a reopened draft picks up where it left off.
+- **Guards in code** (`src/lib/script-guards.ts`), from the 4 Nov failures:
+  - word budget 2.5 words/sec, up to 15% over; longer drafts get a tool result saying "too long, rewrite" and the model tries again
+  - `cleanScript` strips markdown, emojis, hashtags and any tag not on the allowed list
+  - if the model writes the first draft in chat instead of saving, it's sent back to the tool once
+- **Research is invisible:** `web_fetch` leaves no trace except a huge prompt; over 15k prompt tokens shows "Researched sources on the web" in the timeline.
+- **Approval gate:** the agent has no recording tool. Only the Record button records, and recording approves the script; any later revision sets it back to DRAFT.
+- **Recording** (`use-generate-audio.ts`): RUNNING row → Fish free TTS with `speed` (no `instructions`) → MP3 cached on the phone → uploaded to Storage → row DONE → one `usage_events` TTS row. Failures mark the row FAILED and don't count.
+- **Storage:** private `audio` bucket, files at `<clerk user id>/<generation id>.mp3`, policy on `(storage.foldername(name))[1] = auth.jwt()->>'sub'`. Played with a 1-hour signed URL when the phone doesn't have its own copy.
+- **Length** comes from the MP3 size (Fish returns 128 kbps), no decoding needed.
+- **Generating screen** starts the recording once (a module-level set guards against React running effects twice), polls the row every 2s while RUNNING, and treats a RUNNING row over 3 minutes old as "cut off".
+- **Formats** (`src/lib/formats.ts`): Short, Explainer, Narration, Story, Ad, Podcast intro. Each adds a one-line writing guide to the agent's prompt; stored in `projects.format`, no schema change.
+- **Empty Studio tab** is just the chat: Timbo asks for an idea, and the first message creates a project (length read from "30s" in the text, default 30s) and starts the agent.
+- **Library tab:** every DONE generation, newest first, with format filter chips (only formats you've recorded), inline play with a progress line, tap a row for the full player, ••• for Share MP3 (`expo-sharing`) and Delete. Clips made on another phone download once from Storage into the cache. Deleting removes the file and row but not the `usage_events` row, so it doesn't refund today's limit. Empty state uses the mic-stand Timbo.
+- **Gotcha:** a `useFocusEffect` cleanup that depends on a function recreated every render runs on every render. `pause` is wrapped in `useCallback` so playback isn't stopped by its own status updates.
+- **Not built yet:** Dialogue (its own format and chapter), cloning, the glass mini player that keeps playing across tabs.
+
+### Studio bugs and gotchas
+- **Accents:** asking Fish for an accent ("speak with a British/Indian accent") had no audible effect when Piyush listened. Accent comes only from the voice; Fish's library has no official Indian-English voice, so cloning is the way to get one.
+- **Sheet → tab:** `router.navigate("/studio")` from the New voice-over sheet stacked Studio as another sheet. Fix: `router.dismiss()` first, then navigate.
+- **Record sheet broken (avatars stacked top-left):** a horizontal `ScrollView` inside a `formSheet` with `sheetAllowedDetents: "fitToContents"` gets laid out wrongly. Fix: no ScrollView in content-sized sheets; the voice picker is a wrapping row.
+- **Studio lost the open project after switching tabs:** it came from route params, which a tab switch drops. Fix: the open project lives in the Zustand studio store (`projectId`); New voice-over, Home drafts and the empty Studio set it. A **New chat** button (top right) clears it; the project itself stays saved.
+- **Finding a project again:** drafts are on Home; recorded projects used to be reachable only as audio. Now the Library is one list of projects (newest first) with format filter chips: tap a project to reopen its chat in Studio, ▶ plays its latest recording, ••• has Open player, Share MP3 and Delete project (removes its MP3s from Storage; chat and recordings cascade; usage stays). Studio stays just the chat. The player and the Library's ••• menu have **Open in Studio**, which reopens the saved chat and script.
+- **Swipe to delete** (Library projects and Home drafts): `ReanimatedSwipeable` from `react-native-gesture-handler/ReanimatedSwipeable` (v3), shared as `components/swipe-to-delete.tsx`, confirms before deleting the whole project. Needs `GestureHandlerRootView` at the root layout.
+- **Player Share / Export MP3:** both open the share sheet (`expo-sharing`) with the MP3 copied to a file named after the voice-over; "Save to Files" is the export on a phone.
+- **Waveform in the cover** only filled half the width: fixed bar count and width. Added a `stretch` prop (`justifyContent: "space-between"`).
+- **OpenRouter model lookups:** `/models/<id>/endpoints` without `:free` shows the paid providers. Always check the `:free` ID.
+- **Lint `react-hooks/purity`:** no `Date.now()` during render. Read it once with `useState(() => Date.now())`.
+- **RN 0.88 refs:** `useRef<ScrollView>` no longer types; use `useRef<ComponentRef<typeof ScrollView>>(null)` (same for `TextInput`).
+- **"Change ›" in New voice-over** opened the Voices tab and closed the sheet, losing the typed idea. Replaced with an inline voice picker shared by New, Voices and the Record sheet.
+- **zsh:** never name a loop variable `path`; it overwrites `PATH`.
 
 ## Open / Next Steps
 

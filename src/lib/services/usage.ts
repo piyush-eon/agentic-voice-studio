@@ -32,3 +32,13 @@ export async function getCostThisMonth(supabase: SupabaseClient, userId: string)
   if (error) throw error;
   return data.reduce((total, row) => total + Number(row.cost_usd), 0);
 }
+
+// One row per successful OpenRouter call. Failed calls are never logged, so they never count.
+export async function logUsage(
+  supabase: SupabaseClient,
+  userId: string,
+  event: { kind: "CHAT" | "TTS" | "CLONE"; model: string; cost_usd: number },
+) {
+  const { error } = await supabase.from("usage_events").insert({ user_id: userId, ...event });
+  if (error) throw error;
+}

@@ -4,8 +4,8 @@
 -- dashboard, so auth.jwt()->>'sub' resolves to the Clerk user id. No Supabase
 -- JWT template is used.
 --
--- Like Outpost, we store what the agent produces (the script and the audio),
--- not the Studio chat that produced it.
+-- We store what the agent produces (the script and the audio) and the Studio
+-- chat around it, so a project reopens with its conversation.
 
 -- ── Users ────────────────────────────────────────────────────────────────
 
@@ -44,7 +44,7 @@ create table projects (
   user_id text not null references users(clerk_id) on delete cascade,
   title text not null default 'Untitled',
   brief text not null default '', -- the user's first request, kept for revisions
-  format text not null default 'VOICEOVER', -- 'VOICEOVER' | 'DIALOGUE'
+  format text not null default 'VOICEOVER', -- 'SHORT' | 'EXPLAINER' | 'NARRATION' | 'STORY' | 'AD' | 'PODCAST_INTRO' (src/lib/formats.ts)
   target_seconds integer not null default 30, -- the length meter and word budget
   status text not null default 'DRAFT', -- 'DRAFT' | 'APPROVED'
   script text not null default '',
@@ -60,6 +60,26 @@ alter table projects enable row level security;
 
 create policy "Users can manage own projects"
 on projects for all
+using (user_id = auth.jwt()->>'sub')
+with check (user_id = auth.jwt()->>'sub');
+
+-- ── Messages ─────────────────────────────────────────────────────────────
+-- The Studio chat, so reopening a project shows the conversation. Only the
+-- user's requests and Timbo's replies; the agent's tool steps aren't kept.
+
+create table messages (
+  id uuid default gen_random_uuid() primary key,
+  user_id text not null references users(clerk_id) on delete cascade,
+  project_id uuid not null references projects(id) on delete cascade,
+  role text not null, -- 'user' | 'assistant'
+  content text not null,
+  created_at timestamp with time zone default now()
+);
+
+alter table messages enable row level security;
+
+create policy "Users can manage own messages"
+on messages for all
 using (user_id = auth.jwt()->>'sub')
 with check (user_id = auth.jwt()->>'sub');
 
@@ -129,3 +149,16 @@ create policy "Users can manage own usage events"
 on usage_events for all
 using (user_id = auth.jwt()->>'sub')
 with check (user_id = auth.jwt()->>'sub');
+
+-- ── Storage: recorded MP3s ───────────────────────────────────────────────
+-- A private bucket. Each user's files live in a folder named after their Clerk
+-- user id (audio/<user_id>/<generation_id>.mp3), and only they can reach it.
+
+insert into storage.buckets (id, name, public)
+values ('audio', 'audio', false)
+on conflict (id) do nothing;
+
+create policy "Users can manage own audio"
+on storage.objects for all
+using (bucket_id = 'audio' and (storage.foldername(name))[1] = auth.jwt()->>'sub')
+with check (bucket_id = 'audio' and (storage.foldername(name))[1] = auth.jwt()->>'sub');

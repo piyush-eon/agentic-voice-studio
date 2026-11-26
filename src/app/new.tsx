@@ -14,36 +14,29 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Chip } from "@/components/chip";
+import { VoicePicker } from "@/components/voice-picker";
 import { Timbo } from "@/components/timbo";
 import colors from "@/constants/colors";
 import { useCreateProject } from "@/hooks/mutations/use-project-mutations";
-import { useVoicesQuery } from "@/hooks/queries/use-voices-query";
 import { messageFor } from "@/lib/errors";
+import { FORMATS, type ProjectFormat } from "@/lib/formats";
+import { titleFromBrief } from "@/lib/services/projects";
 import { useStudioStore } from "@/store/studio-store";
 
-const FORMATS = ["Short", "Narration", "Dialogue"] as const;
 const LENGTHS = ["15s", "30s", "60s"] as const;
 const SUGGESTIONS = [
   "60s narration: the history of the internet in 5 moments",
-  "Podcast cold open: two hosts on AI coding agents",
+  "Podcast intro: this week, why AI coding agents still need humans",
 ];
 
 const label = "text-[13px] text-muted";
 
-// First line of the idea, cut to fit a card. The agent can rename it later.
-function titleFrom(idea: string) {
-  const line = idea.split("\n")[0].trim();
-  return line.length > 48 ? `${line.slice(0, 47).trimEnd()}…` : line;
-}
-
 export default function NewVoiceOver() {
   const insets = useSafeAreaInsets();
   const [idea, setIdea] = useState("");
-  const [format, setFormat] = useState<(typeof FORMATS)[number]>("Short");
+  const [format, setFormat] = useState<ProjectFormat>("SHORT");
   const [length, setLength] = useState<(typeof LENGTHS)[number]>("30s");
   const createProject = useCreateProject();
-  const delivery = useStudioStore((state) => state.delivery);
-  const clone = useVoicesQuery().data?.[0];
 
   const start = () => {
     const brief = idea.trim();
@@ -53,15 +46,19 @@ export default function NewVoiceOver() {
     }
     createProject.mutate(
       {
-        title: titleFrom(brief),
+        title: titleFromBrief(brief),
         brief,
-        // Short and Narration are both one voice; the brief tells the agent which style to write
-        format: format === "Dialogue" ? "DIALOGUE" : "VOICEOVER",
+        format,
         target_seconds: parseInt(length, 10),
       },
       {
-        // Closes this modal and opens the Studio tab on the new project. Nothing is sent to the agent yet.
-        onSuccess: (project) => router.navigate({ pathname: "/studio", params: { projectId: project.id } }),
+        // Closes this modal and opens the Studio tab, where the agent starts writing straight away
+        onSuccess: (project) => {
+          // Close this sheet first, then switch to the Studio tab, so Studio isn't stacked on top as another sheet
+          useStudioStore.getState().setProjectId(project.id);
+          router.dismiss();
+          router.navigate("/studio");
+        },
         onError: (error) => Alert.alert("Couldn't start the voice-over", messageFor(error)),
       },
     );
@@ -76,7 +73,7 @@ export default function NewVoiceOver() {
         <Pressable accessibilityRole="button" onPress={() => router.back()} hitSlop={8} className="h-11 w-[72px] justify-center">
           <Text className="pl-2 text-base font-semibold text-accent">Close</Text>
         </Pressable>
-        <Text className="flex-1 text-center text-base font-bold text-ink">New voice-over</Text>
+        <Text className="flex-1 text-center text-base font-bold text-ink">Plan a voice-over</Text>
         <View className="h-11 w-[72px]" />
       </View>
 
@@ -106,7 +103,7 @@ export default function NewVoiceOver() {
           <Text className={label}>Format</Text>
           <View className="flex-row flex-wrap gap-2">
             {FORMATS.map((item) => (
-              <Chip key={item} label={item} selected={format === item} onPress={() => setFormat(item)} />
+              <Chip key={item.value} label={item.label} selected={format === item.value} onPress={() => setFormat(item.value)} />
             ))}
           </View>
         </View>
@@ -120,17 +117,9 @@ export default function NewVoiceOver() {
           </View>
         </View>
 
-        <View className="flex-row items-center gap-3 rounded-card border border-line bg-card p-3">
-          <View className="h-9 w-9 items-center justify-center rounded-full bg-[#2350c8]">
-            <Text className="text-sm font-extrabold text-on-button">P</Text>
-          </View>
-          <View className="flex-1 gap-px">
-            <Text className={label}>Voice</Text>
-            <Text className="text-[15px] font-bold text-ink">
-              {clone ? `${clone.name} (cloned)` : "Library voice"} · {delivery}
-            </Text>
-          </View>
-          <Text className={label}>Change ›</Text>
+        <View className="gap-2">
+          <Text className={label}>Voice</Text>
+          <VoicePicker />
         </View>
 
         <View className="gap-2">

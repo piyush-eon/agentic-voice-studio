@@ -50,7 +50,9 @@
           "cameraPermission": "Timbr uses the camera to take your profile picture.",
           "microphonePermission": false
         }
-      ]
+      ],
+      "expo-audio",
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true,

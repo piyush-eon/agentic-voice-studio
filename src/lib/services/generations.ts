@@ -16,7 +16,7 @@ export type Generation = {
   created_at: string;
 };
 
-export type GenerationWithProject = Generation & { projects: { title: string } | null };
+export type GenerationWithProject = Generation & { projects: { title: string; format?: string } | null };
 
 // The newest finished voice-over, with its project's title for Home's "Last render" tile
 export async function getLatestGeneration(supabase: SupabaseClient, userId: string) {
@@ -48,4 +48,55 @@ export async function getMonthStats(supabase: SupabaseClient, userId: string) {
 
   if (error) throw error;
   return { voiceOvers: data.length, seconds: data.reduce((total, row) => total + (row.seconds ?? 0), 0) };
+}
+
+export async function getGeneration(supabase: SupabaseClient, generationId: string) {
+  const { data, error } = await supabase
+    .from("generations")
+    .select("*, projects(title)")
+    .eq("id", generationId)
+    .single();
+
+  if (error) throw error;
+  return data as GenerationWithProject;
+}
+
+// A RUNNING row, created before calling Fish so the Generating screen has something to show
+export async function startGeneration(
+  supabase: SupabaseClient,
+  userId: string,
+  { projectId, voice, script }: { projectId: string; voice: string; script: string },
+) {
+  const { data, error } = await supabase
+    .from("generations")
+    .insert({ user_id: userId, project_id: projectId, voice, script, status: "RUNNING" })
+    .select()
+    .single();
+
+  if (error) throw error;
+  return data as Generation;
+}
+
+export async function updateGeneration(
+  supabase: SupabaseClient,
+  generationId: string,
+  changes: Partial<Pick<Generation, "status" | "model" | "generation_id" | "cost_usd" | "seconds" | "audio_path" | "error">>,
+) {
+  const { error } = await supabase.from("generations").update(changes).eq("id", generationId);
+  if (error) throw error;
+}
+
+// MP3s live in the private "audio" bucket, in a folder per user: <user_id>/<generation_id>.mp3
+export async function uploadAudio(supabase: SupabaseClient, userId: string, generationId: string, audio: ArrayBuffer) {
+  const path = `${userId}/${generationId}.mp3`;
+  const { error } = await supabase.storage.from("audio").upload(path, audio, { contentType: "audio/mpeg", upsert: true });
+  if (error) throw error;
+  return path;
+}
+
+// A private file needs a signed link to play; this one works for an hour
+export async function getAudioUrl(supabase: SupabaseClient, path: string) {
+  const { data, error } = await supabase.storage.from("audio").createSignedUrl(path, 60 * 60);
+  if (error) throw error;
+  return data.signedUrl;
 }

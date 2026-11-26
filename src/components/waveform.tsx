@@ -9,6 +9,8 @@ type WaveformProps = {
   seed?: number;
   barWidth?: number;
   gap?: number;
+  // Spread the bars across the full width of the container
+  stretch?: boolean;
 };
 
 // Decorative waveform. Bar heights come from a seeded sequence so it looks the same on every render.
@@ -19,6 +21,7 @@ export function Waveform({
   seed = 3,
   barWidth = 3,
   gap = 2,
+  stretch = false,
 }: WaveformProps) {
   const barColor = color ?? colors.accent;
   const heights: number[] = [];
@@ -31,7 +34,10 @@ export function Waveform({
   }
 
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", height, gap }} accessible={false}>
+    <View
+      style={{ flexDirection: "row", alignItems: "center", height, gap, justifyContent: stretch ? "space-between" : "flex-start" }}
+      accessible={false}
+    >
       {heights.map((barHeight, i) => (
         <View
           key={i}

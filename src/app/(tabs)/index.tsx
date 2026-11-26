@@ -7,15 +7,18 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Avatar } from "@/components/avatar";
 import { NewVoiceOverButton } from "@/components/new-voice-over-button";
+import { SwipeToDelete } from "@/components/swipe-to-delete";
 import { Timbo } from "@/components/timbo";
 import { Waveform } from "@/components/waveform";
 import colors from "@/constants/colors";
+import { useConfirmDeleteProject } from "@/hooks/mutations/use-library-mutations";
 import { useLatestGenerationQuery } from "@/hooks/queries/use-generations-query";
 import { useProjectsQuery } from "@/hooks/queries/use-projects-query";
 import { useUsageQuery } from "@/hooks/queries/use-usage-query";
 import { useVoicesQuery } from "@/hooks/queries/use-voices-query";
 import { useBiometrics } from "@/hooks/use-biometrics";
 import { markAskedToEnable, wasAskedToEnable } from "@/lib/biometrics";
+import { useStudioStore } from "@/store/studio-store";
 
 const tile = "gap-1.5 rounded-tile border border-line bg-card p-3.5";
 const label = "text-[13px] text-muted";
@@ -40,6 +43,7 @@ export default function Home() {
   const today = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" });
 
   const projects = useProjectsQuery();
+  const confirmDelete = useConfirmDeleteProject();
   const usage = useUsageQuery();
   const latest = useLatestGenerationQuery();
   const voices = useVoicesQuery();
@@ -151,7 +155,7 @@ export default function Home() {
         {render ? (
           <Pressable
             accessibilityRole="button"
-            onPress={() => router.navigate("/library")}
+            onPress={() => router.push({ pathname: "/generation/[id]", params: { id: render.id } })}
             className={`${tile} flex-row items-center gap-3 active:opacity-80`}
           >
             <View className="h-10 w-10 items-center justify-center rounded-full bg-button">
@@ -190,24 +194,28 @@ export default function Home() {
             </View>
 
             {drafts.map((draft) => (
-              <Pressable
-                key={draft.id}
-                accessibilityRole="button"
-                onPress={() => router.navigate({ pathname: "/studio", params: { projectId: draft.id } })}
-                className={`${tile} flex-row items-center gap-3 active:opacity-80`}
-              >
-                <View className="flex-1 gap-0.5">
-                  <Text className="text-base font-bold text-ink" numberOfLines={1}>
-                    {draft.title}
+              <SwipeToDelete key={draft.id} onDelete={() => confirmDelete(draft)}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    useStudioStore.getState().setProjectId(draft.id);
+                    router.navigate("/studio");
+                  }}
+                  className={`${tile} flex-row items-center gap-3 active:opacity-80`}
+                >
+                  <View className="flex-1 gap-0.5">
+                    <Text className="text-base font-bold text-ink" numberOfLines={1}>
+                      {draft.title}
+                    </Text>
+                    <Text className={label}>
+                      {draft.target_seconds}s · {draft.revision ? `v${draft.revision} · waiting for approval` : "No script yet"}
+                    </Text>
+                  </View>
+                  <Text className="overflow-hidden rounded-tag bg-warn-soft px-2 py-[3px] text-xs font-bold text-warn">
+                    Draft
                   </Text>
-                  <Text className={label}>
-                    {draft.target_seconds}s · {draft.revision ? `v${draft.revision} · waiting for approval` : "No script yet"}
-                  </Text>
-                </View>
-                <Text className="overflow-hidden rounded-tag bg-warn-soft px-2 py-[3px] text-xs font-bold text-warn">
-                  Draft
-                </Text>
-              </Pressable>
+                </Pressable>
+              </SwipeToDelete>
             ))}
           </>
         )}

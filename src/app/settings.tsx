@@ -269,8 +269,8 @@ export default function Settings() {
           <SettingsRow icon={{ ios: "mic.fill", android: "mic" }} title="Default voice" value="You (cloned)" soon />
           <SettingsRow
             icon={{ ios: "slider.horizontal.3", android: "tune" }}
-            title="Delivery and speed"
-            value="Energetic · 1.0x"
+            title="Default speed"
+            value="1.0×"
             soon
             last
           />

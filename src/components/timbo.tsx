@@ -9,11 +9,19 @@ const sources = {
   error: require("@/assets/brand/mascot/orb-error.png"),
 };
 
+// Timbo on his mic stand, for empty states and celebrations
+const standSources = {
+  idle: require("@/assets/brand/mascot/timbo-idle.png"),
+  thinking: require("@/assets/brand/mascot/timbo-thinking.png"),
+  done: require("@/assets/brand/mascot/timbo-done.png"),
+  error: require("@/assets/brand/mascot/timbo-error.png"),
+};
+
 // Timbo, the orb mascot. A still image for now; the animated version comes later.
-export function Timbo({ state = "idle", size = 46 }: { state?: TimboState; size?: number }) {
+export function Timbo({ state = "idle", size = 46, stand = false }: { state?: TimboState; size?: number; stand?: boolean }) {
   return (
     <Image
-      source={sources[state]}
+      source={(stand ? standSources : sources)[state]}
       style={{ width: size, height: size }}
       contentFit="contain"
       accessibilityLabel={`Timbo, ${state}`}
