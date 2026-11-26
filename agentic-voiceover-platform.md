@@ -191,6 +191,7 @@ Full logs and scripts: `planning/openrouter/` (`LEARNINGS.md`, `AGENT_LEARNINGS.
 
 ## Clerk Biometrics (verified from Clerk docs, Nov 2026)
 
+- **Sign-in methods:** email code plus biometrics only. No Google or Apple (decided 25 Nov 2026).
 - Use `useBiometricCredentials()` from `@clerk/expo-biometrics`. The old `useLocalCredentials()` is deprecated and was password-only.
 - **Flows:**
   - **Enroll** after a normal sign-in, once the session is active: `enroll({ reason })`.
@@ -205,7 +206,7 @@ Full logs and scripts: `planning/openrouter/` (`LEARNINGS.md`, `AGENT_LEARNINGS.
   - iOS: Face ID / Touch ID.
   - Android: 9+ with a Class 3 biometric. Android 9 and 10 are biometric-only.
 - **Caveat:** Clerk warns that Native API opens a sign-in route that skips browser CAPTCHA. Mention it honestly.
-- **To test:** whether enrollment works after email-code and Google/Apple sign-in. The docs imply it but don't say so explicitly.
+- **Tested (25 Nov 2026):** enrollment and Face ID sign-in work after email-code sign-in on a real iPhone.
 - **UI copy:** label by device type ("Face ID", "Touch ID" or "fingerprint"), not "Face ID" everywhere.
 
 ## Design: "Studio" (light by default, plus dark)
@@ -229,7 +230,7 @@ Full logs and scripts: `planning/openrouter/` (`LEARNINGS.md`, `AGENT_LEARNINGS.
 - **Themes:** light by default (decided 25 Nov 2026), with Dark and System in Settings. Film mostly in light mode; show dark mode once in the theming chapter.
 - **Avoid AI-design tells:** cream backgrounds, trendy serifs, mono labels, pill CTAs, purple gradients. Timbo, the orb, is the Studio indicator; the mic-stand version is for empty states, celebrations and errors.
 - **Screens (15, plus the Upgrade, Checkout and Pro states in the blueprint):**
-  1. Sign in (email code, Google and Apple buttons in their brand styles)
+  1. Sign in (email code only)
   2. Face ID sign-in
   3. Turn on Face ID sheet
   4. Home (bento)
@@ -246,15 +247,22 @@ Full logs and scripts: `planning/openrouter/` (`LEARNINGS.md`, `AGENT_LEARNINGS.
   13. Settings: a modal opened from the Home avatar (no tab bar). Profile hero with tap-to-change photo (expo-image-picker + Clerk user.setProfileImage()), monthly stats, the blue bento plan tile (Free: today's limit as a ring + Upgrade; Pro: renewal, cost, Manage), grouped rows with current values, Sign out and Delete account at the bottom
 - **Dropped:** the separate script editor. Its controls moved into the Approve sheet, and text edits happen in the Studio chat.
 
-## Database (draft)
+## Database (applied 26 Nov 2026)
 
-- `profiles`: clerk_id, name, email (the plan comes from Clerk Billing)
-- `projects`: title, format, target_seconds, status
-- `script_versions`: version, content (text, or jsonb turns for dialogue), word_count, approved_at
-- `messages`: agent chat history
-- `voices`: name, colour, kind (library or clone), fish_voice_id or clip_path
-- `generations`: status, model, generation_id, cost_usd, audio_path, seconds
-- `usage_events`: kind, model, cost_usd, ok
+- **Set up like Wealth:**
+  - Clerk is a Supabase Third-Party Auth provider (Frontend API URL), so RLS reads `auth.jwt()->>'sub'`.
+  - The SQL lives in `scripts/schema.sql`.
+  - `src/lib/supabase.ts` (`createClerkSupabaseClient` with `accessToken`), `src/hooks/use-supabase.ts`, `src/hooks/use-user-sync.ts` (upsert on sign-in and on name/photo change, called from the tabs layout).
+  - Env: `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_KEY` (publishable key).
+- **Five tables.** Like Outpost, store what the agent produces (script, audio), not the chat.
+  - `users`: clerk_id (PK), email, name, image_url. Delete account removes this row first; everything cascades.
+  - `projects`: title, brief, format (VOICEOVER | DIALOGUE), target_seconds, status (DRAFT | APPROVED), script, turns (dialogue only), word_count, revision (v1, v2), approved_at.
+  - `voices`: clones only (library voices live in code): name, color, fish_voice_id, clip_path.
+  - `generations`: project_id, voice (library key or voices.id, not an FK), its own copy of `script`, status (PENDING | RUNNING | DONE | FAILED), model, generation_id, cost_usd, seconds, audio_path, error.
+  - `usage_events`: kind (CHAT | TTS | CLONE), model, cost_usd. One row per successful call; no project link, so deleting a project or clip can't reset the daily limit.
+- **Dropped:** `messages` (the Studio chat lives in screen state for the session) and `script_versions` (the script is a column on `projects`).
+- **Running SQL from the CLI:** `npx supabase db query --remote=<ref> --file scripts/schema.sql` hangs with no output unless it runs inside a terminal; wrap it in `script -q`.
+- **Later:** private Storage buckets for MP3s and clone clips, in the generation chapter.
 
 ## Video Chapters (draft, about 4h50m)
 
@@ -277,6 +285,86 @@ Full logs and scripts: `planning/openrouter/` (`LEARNINGS.md`, `AGENT_LEARNINGS.
 17. Fallbacks, 429s, free-tier limits (honest take)
 18. Publish with EAS
 
+## Build Log: Setup Steps and Bugs (25 Nov 2026)
+
+Everything we hit while building, in order, so the video can show the real fixes.
+
+### Project setup
+- **Expo SDK 58.** The App Store's Expo Go only supports SDK 58, so the app uses 58 (RN 0.88, React 19.3, Expo Router in `src/app`).
+- **Expo Go on a real iPhone:** the Expo CLI and the Expo Go app must be logged in to the same free Expo account.
+- **Styling: NativeWind v4.2.7 (stable) + tailwindcss 3**, set up the same way as Welth.
+  - `nativewind/babel` in `babel.config.js`, `withNativeWind` in `metro.config.js`, `src/global.css` imported in the root layout, `nativewind-env.d.ts`.
+  - Brand colours live in `src/constants/colors.js`. `tailwind.config.js` reads them, and code imports them only for props without `className` (icon tints, `placeholderTextColor`).
+  - v5 is still a release candidate, so it was skipped.
+- **Theme:** light only for now (`userInterfaceStyle: "light"`). A theme switch can come later.
+
+### Auth (Clerk)
+- **Sign-in methods:** email code plus biometrics. No Google or Apple.
+- **One screen for sign in and sign up** (`src/app/sign-in.tsx`):
+  - email → `signIn.emailCode.sendCode`
+  - `form_identifier_not_found` means a new email → ask for first and last name → `signUp.create({ emailAddress, firstName, lastName })` → `sendEmailCode`
+  - 6-box code input → verify → `finalize`
+- **Code input:** six boxes drawn over one invisible `TextInput`. One input keeps iOS "From Mail" autofill and paste working; six separate inputs break both. It auto-submits on the 6th digit.
+- **Clerk dashboard settings:**
+  - Email verification code on.
+  - **First and last name** on (User & authentication). Without it, Clerk rejects the name fields.
+
+### Biometric sign-in (needs a development build)
+- **Doesn't work in Expo Go:** `@clerk/expo-biometrics` is a custom native module.
+  - Expo's own `expo-local-authentication` can't help: Face ID isn't supported in Expo Go, and it can't create a Clerk session anyway.
+  - In Expo Go, Clerk's `getAvailability()` throws. The app catches it and shows "Needs a development build".
+- **Packages:** `npx expo install @clerk/expo-biometrics expo-dev-client`. The hook is `useBiometricCredentials` from `@clerk/expo/biometrics`.
+- **`app.json`:**
+  - `["@clerk/expo", { "appleSignIn": false, "faceIDPermission": "..." }]`
+  - `ios.bundleIdentifier` / `android.package` set to `com.roadsidecoder.timbr`
+- **Clerk dashboard:**
+  - Native applications: turn on **Native API**, then add the iOS app: **App ID Prefix** (= Apple Team ID) + bundle ID.
+  - User & authentication → **Biometric**: turn on **Sign-in with mobile biometrics**.
+- **Flows in the app:**
+  - **Enroll:** after sign-in, Home offers the "Sign in faster next time?" sheet once per account (flag in SecureStore). Settings has the same switch.
+  - **Sign in:** if this phone has a credential, sign-in opens on "Welcome back, name" → `signIn()` → `result.setActive({ session })`.
+    - The name, email and photo for that screen are saved in SecureStore at enrollment, because Clerk doesn't return them before sign-in.
+  - **Turn off:** `revokeCurrentDeviceCredential()`, which revokes in Clerk too. It needs an active session, so delete account revokes first.
+  - **Sign out keeps the credential**, so signing back in is one tap.
+  - **Labels** come from the native module's `biometryType` (Face ID, Touch ID or fingerprint).
+- **Works after email-code sign-in:** tested on a real iPhone. The docs didn't say so explicitly.
+
+### Building to a real iPhone with a free Apple account
+1. **Xcode → Settings → Accounts:** add your Apple ID → select "(Personal Team)" → **Manage Certificates → + → Apple Development**.
+2. **iPhone:** connect by cable → Settings → Privacy & Security → **Developer Mode** on (the phone restarts).
+3. **Build:** run `npx expo run:ios --device` and pick the iPhone and your team.
+4. **Keychain prompt** ("codesign wants to access key"): enter your **Mac login password**, not your Apple ID password, then click **Always Allow**.
+5. **iPhone:** if it says "device management settings do not allow apps from developer", go to Settings → General → **VPN & Device Management** → the Apple Development profile → **Trust**.
+6. **Day to day:** run `npx expo start` and open the Timbr app instead of Expo Go. Rebuild only after adding native packages or changing `app.json`.
+- **Free accounts:** the build expires after **7 days**, so rerun step 3.
+
+### Bugs we hit and the fixes
+- **"No code signing certificates are available to use"** (Expo CLI): Xcode had no Apple account. Fixed with step 1 above.
+- **Certificate there but "0 valid identities found"** (`security find-identity -p codesigning -v`):
+  - Cause: the Mac only had the old Apple WWDR intermediate certificate (expired Feb 2023). New certificates are signed by **WWDR G3**.
+  - Fix: install `AppleWWDRCAG3.cer` from apple.com/certificateauthority into the login keychain.
+- **Finding the Team ID with a free Personal Team** (Apple doesn't show it):
+  - It's the `OU=` field of the Apple Development certificate: `security find-certificate -c "Apple Development" -p | openssl x509 -noout -subject`.
+  - The code in brackets after the email is the certificate ID, **not** the Team ID.
+- **Keychain keeps asking or rejects the password:**
+  - The keychain password may be an old Mac password.
+  - Or allow the signing tools once: `security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k <mac-password> ~/Library/Keychains/login.keychain-db`
+- **Clerk plugin adds the Sign in with Apple entitlement by default.** Free accounts can't sign that, so set `appleSignIn: false`.
+- **Placeholder text with gaps between every letter** (iOS, e.g. "A s k  f o r…"):
+  - Not from our styles; React Native's iOS placeholder picks up kerning.
+  - Fix: set `letterSpacing: 0` (`tracking-normal`) on every `TextInput`.
+- **Expo Go stuck on a black screen when opened with `simctl openurl`:** press `i` in the Expo terminal instead.
+- **Xcode 27 has no `Simulator.app`.** The simulator window is in **DeviceHub.app** (inside Xcode.app/Contents/Applications).
+- **Floating + button invisible:** `Link asChild` + a Pressable with a function `style` broke it. Fix: a plain `Pressable` with `router.push`.
+- **`SafeAreaView` from `react-native-screens/experimental` defaults to `flex: 1`.** The composer took half the screen; fixed with `flex: 0`.
+  - Its bottom inset includes the native tab bar, which is how the + and the composer sit right above the tabs.
+- **Gap between keyboard and composer:** the tab-bar inset stayed while the keyboard was open. Fix: turn the bottom edge off on `keyboardWillShow` (iOS) / `keyboardDidShow` (Android).
+- **`StyleSheet.absoluteFillObject` is gone in RN 0.88.** Use `absoluteFill` or `inset: 0`.
+- **Name not saved at sign-up:** email-only sign-up never asked for it. Fixed with the name step plus the Clerk "First and last name" setting. Old accounts need deleting and re-creating.
+- **Android `Alert` shows at most 3 buttons.** The photo menu uses `ActionSheetIOS` on iOS and a 3-button alert on Android.
+- **Lint `react-hooks/set-state-in-effect`:** don't call a function that sets state straight from `useEffect`. Await the result, then set state, with an `active` flag for cleanup.
+- **Profile photo:** `user.setProfileImage({ file: "data:image/jpeg;base64,..." })` works on React Native. The image comes from `expo-image-picker` with `base64: true`. Call `user.reload()` afterwards so the avatars update.
+
 ## Open / Next Steps
 
 - [ ] OpenRouter reply: credits, and how long Fish free stays available
@@ -294,6 +382,6 @@ Full logs and scripts: `planning/openrouter/` (`LEARNINGS.md`, `AGENT_LEARNINGS.
 - [ ] Curate and test 6–10 Fish library voices (names in mockups are placeholders)
 - [ ] Rerun the agent test with the code guards, and check that 15s comes out at about 15s
 - [ ] Test the `models` fallback array and structured output for scripts
-- [ ] Test biometric enrollment after email-code and OAuth sign-in on real iOS and Android devices
+- [x] Test biometric enrollment after email-code sign-in on a real iPhone (Android still to test)
 - [ ] Check Expo Go / development build compatibility for `expo-glass-effect` and `expo-audio` metering
 - [ ] One long video like the last course, or split into parts

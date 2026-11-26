@@ -1,6 +1,4 @@
-import { Pressable, StyleSheet, Text } from "react-native";
-
-import { colors, radius } from "@/constants/theme";
+import { Pressable, Text } from "react-native";
 
 type ChipProps = {
   label: string;
@@ -14,33 +12,11 @@ export function Chip({ label, selected, onPress }: ChipProps) {
       accessibilityRole="button"
       accessibilityState={{ selected }}
       onPress={onPress}
-      style={[styles.chip, selected && styles.selected]}
+      className={`h-[38px] justify-center rounded-chip border px-3.5 ${
+        selected ? "border-accent bg-accent-soft" : "border-line bg-card"
+      }`}
     >
-      <Text style={[styles.label, selected && styles.selectedLabel]}>{label}</Text>
+      <Text className={`text-sm font-semibold ${selected ? "text-accent" : "text-ink"}`}>{label}</Text>
     </Pressable>
   );
 }
-
-const styles = StyleSheet.create({
-  chip: {
-    height: 38,
-    paddingHorizontal: 14,
-    borderRadius: radius.chip,
-    borderWidth: 1,
-    borderColor: colors.line,
-    backgroundColor: colors.card,
-    justifyContent: "center",
-  },
-  selected: {
-    borderColor: colors.accent,
-    backgroundColor: colors.accentSoft,
-  },
-  label: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: colors.text,
-  },
-  selectedLabel: {
-    color: colors.accent,
-  },
-});

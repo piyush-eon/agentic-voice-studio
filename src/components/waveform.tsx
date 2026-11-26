@@ -1,6 +1,6 @@
 import { View } from "react-native";
 
-import { colors } from "@/constants/theme";
+import colors from "@/constants/colors";
 
 type WaveformProps = {
   bars?: number;
@@ -15,11 +15,12 @@ type WaveformProps = {
 export function Waveform({
   bars = 30,
   height = 32,
-  color = colors.accent,
+  color,
   seed = 3,
   barWidth = 3,
   gap = 2,
 }: WaveformProps) {
+  const barColor = color ?? colors.accent;
   const heights: number[] = [];
   let value = seed;
   for (let i = 0; i < bars; i++) {
@@ -34,7 +35,7 @@ export function Waveform({
       {heights.map((barHeight, i) => (
         <View
           key={i}
-          style={{ width: barWidth, height: barHeight, borderRadius: barWidth / 2, backgroundColor: color }}
+          style={{ width: barWidth, height: barHeight, borderRadius: barWidth / 2, backgroundColor: barColor }}
         />
       ))}
     </View>
