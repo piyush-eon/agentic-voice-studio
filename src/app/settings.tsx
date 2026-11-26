@@ -1,4 +1,5 @@
 import { useClerk, useUser } from "@clerk/expo";
+import { useQueryClient } from "@tanstack/react-query";
 import Constants from "expo-constants";
 import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
@@ -8,6 +9,7 @@ import {
   ActionSheetIOS,
   ActivityIndicator,
   Alert,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -18,27 +20,44 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Avatar } from "@/components/avatar";
+import { PlanCard } from "@/components/plan-card";
 import { SettingsGroup, SettingsRow } from "@/components/settings-row";
 import colors from "@/constants/colors";
+import { useMonthStatsQuery } from "@/hooks/queries/use-generations-query";
+import { useSubscriptionQuery } from "@/hooks/queries/use-subscription-query";
+import { useCostThisMonthQuery, useUsageQuery } from "@/hooks/queries/use-usage-query";
+import { useVoicesQuery } from "@/hooks/queries/use-voices-query";
 import { useBiometrics } from "@/hooks/use-biometrics";
+import { usePlan } from "@/hooks/use-plan";
+import { useUpgrade } from "@/hooks/use-upgrade";
 import { useSupabase } from "@/hooks/use-supabase";
 import { isCanceled } from "@/lib/biometrics";
 import { messageFor } from "@/lib/errors";
 
-// Stats, plan, voice defaults and notifications are mock UI until Supabase and Clerk Billing are set up.
-// Profile photo, name, biometric sign-in, sign out and delete account work now.
-const STATS = [
-  { value: "41", label: "voice-overs" },
-  { value: "18m", label: "of audio" },
-  { value: "1", label: "clone" },
-];
+// Voice defaults, appearance and notifications are mock UI for now.
+const SUPPORT_EMAIL = "support@example.com";
+
+// 45 → "45s", 1080 → "18m"
+function formatAudio(seconds: number) {
+  return seconds < 60 ? `${Math.round(seconds)}s` : `${Math.round(seconds / 60)}m`;
+}
 
 export default function Settings() {
   const insets = useSafeAreaInsets();
   const { user } = useUser();
   const { signOut } = useClerk();
+  const { pro } = usePlan();
+  const upgrade = useUpgrade();
   const biometrics = useBiometrics();
   const supabase = useSupabase();
+  const queryClient = useQueryClient();
+  const usage = useUsageQuery();
+  const month = useMonthStatsQuery();
+  const voices = useVoicesQuery();
+  // Pro only: when it renews and what this month's AI calls cost
+  const { data: subscription } = useSubscriptionQuery({ enabled: pro });
+  const cost = useCostThisMonthQuery({ enabled: pro });
+  const [planBusy, setPlanBusy] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [biometricsBusy, setBiometricsBusy] = useState(false);
 
@@ -132,6 +151,7 @@ export default function Settings() {
       if (error) throw error;
       // Ending the session sends the root layout back to sign-in
       await user?.delete();
+      queryClient.clear();
     } catch (error) {
       Alert.alert("Couldn't delete your account", messageFor(error));
     }
@@ -143,14 +163,53 @@ export default function Settings() {
       { text: "Delete", style: "destructive", onPress: deleteAccount },
     ]);
 
+  const logOut = async () => {
+    await signOut();
+    // Drop the cached data so the next account to sign in on this phone starts clean
+    queryClient.clear();
+  };
+
   const confirmSignOut = () =>
     Alert.alert("Sign out?", email, [
       { text: "Cancel", style: "cancel" },
       // Biometric sign-in stays on, so next time it's one tap
-      { text: "Sign out", style: "destructive", onPress: () => signOut() },
+      { text: "Sign out", style: "destructive", onPress: logOut },
     ]);
 
   const { status } = biometrics;
+  const nextPayment = subscription?.nextPayment;
+  const proDetails = [
+    nextPayment &&
+      `Renews ${nextPayment.date.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} · ${nextPayment.amount.currencySymbol}${nextPayment.amount.amountFormatted}/mo`,
+    cost.data !== undefined && `AI cost this month $${cost.data.toFixed(2)}`,
+  ].filter((line): line is string => !!line);
+
+  const stats = [
+    { value: month.data ? String(month.data.voiceOvers) : "–", label: "voice-overs" },
+    { value: month.data ? formatAudio(month.data.seconds) : "–", label: "of audio" },
+    { value: voices.data ? String(voices.data.length) : "–", label: voices.data?.length === 1 ? "clone" : "clones" },
+  ];
+
+  // Upgrade and Manage both open Clerk's pricing page in a browser sheet
+  const openPlan = async () => {
+    setPlanBusy(true);
+    try {
+      await upgrade({ manage: pro });
+    } catch (error) {
+      Alert.alert("Couldn't open the plans", messageFor(error));
+    }
+    setPlanBusy(false);
+  };
+
+  const emailSupport = async () => {
+    const url = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent("Timbr feedback")}`;
+    try {
+      await Linking.openURL(url);
+    } catch {
+      // Simulators and phones without a mail app can't open mailto links
+      Alert.alert("No mail app found", `Email us at ${SUPPORT_EMAIL}`);
+    }
+  };
 
   return (
     <View className="flex-1 bg-background">
@@ -194,32 +253,17 @@ export default function Settings() {
           </Pressable>
         </View>
 
-        <View className="flex-row gap-2.5">
-          {STATS.map((stat) => (
-            <View key={stat.label} className="flex-1 items-center gap-0.5 rounded-card border border-line bg-card py-3">
-              <Text className="text-xl font-extrabold text-ink">{stat.value}</Text>
+        {/* This month's stats in one card, split by thin dividers */}
+        <View className="flex-row rounded-card border border-line bg-card py-3">
+          {stats.map((stat, index) => (
+            <View key={stat.label} className={`flex-1 items-center gap-0.5 ${index ? "border-l border-line" : ""}`}>
+              <Text className="text-[22px] font-extrabold tracking-[-0.4px] text-ink">{stat.value}</Text>
               <Text className="text-[13px] text-muted">{stat.label}</Text>
             </View>
           ))}
         </View>
 
-        <View className="flex-row items-center gap-4 rounded-tile border border-line bg-card p-4">
-          <View className="flex-1 gap-1">
-            <Text className="text-[13px] text-muted">Your plan</Text>
-            <Text className="text-xl font-extrabold text-ink">Free</Text>
-            <Text className="text-[13px] text-muted">7 of 10 generations left today</Text>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => Alert.alert("Pro is coming", "Upgrading uses Clerk Billing, which we set up in a later chapter.")}
-              className="mt-2 self-start rounded-button bg-button px-4 py-2.5 active:opacity-80"
-            >
-              <Text className="text-[15px] font-bold text-on-button">Upgrade to Pro</Text>
-            </Pressable>
-          </View>
-          <View className="h-[72px] w-[72px] items-center justify-center rounded-full border-[6px] border-accent">
-            <Text className="text-2xl font-extrabold text-ink">7</Text>
-          </View>
-        </View>
+        <PlanCard pro={pro} usage={usage.data} details={proDetails} busy={planBusy} onAction={openPlan} />
 
         <SettingsGroup title="Studio">
           <SettingsRow icon={{ ios: "mic.fill", android: "mic" }} title="Default voice" value="You (cloned)" soon />
@@ -260,8 +304,13 @@ export default function Settings() {
         </SettingsGroup>
 
         <SettingsGroup title="Support">
-          <SettingsRow icon={{ ios: "questionmark.circle.fill", android: "help" }} title="Help and feedback" soon />
-          <SettingsRow icon={{ ios: "hand.raised.fill", android: "privacy_tip" }} title="Privacy policy" soon last />
+          <SettingsRow
+            icon={{ ios: "questionmark.circle.fill", android: "help" }}
+            title="Help and feedback"
+            value={SUPPORT_EMAIL}
+            onPress={emailSupport}
+            last
+          />
         </SettingsGroup>
 
         <SettingsGroup>

@@ -1,11 +1,25 @@
 import { router } from "expo-router";
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import {
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Chip } from "@/components/chip";
 import { Timbo } from "@/components/timbo";
 import colors from "@/constants/colors";
+import { useCreateProject } from "@/hooks/mutations/use-project-mutations";
+import { useVoicesQuery } from "@/hooks/queries/use-voices-query";
+import { messageFor } from "@/lib/errors";
+import { useStudioStore } from "@/store/studio-store";
 
 const FORMATS = ["Short", "Narration", "Dialogue"] as const;
 const LENGTHS = ["15s", "30s", "60s"] as const;
@@ -16,15 +30,41 @@ const SUGGESTIONS = [
 
 const label = "text-[13px] text-muted";
 
+// First line of the idea, cut to fit a card. The agent can rename it later.
+function titleFrom(idea: string) {
+  const line = idea.split("\n")[0].trim();
+  return line.length > 48 ? `${line.slice(0, 47).trimEnd()}…` : line;
+}
+
 export default function NewVoiceOver() {
   const insets = useSafeAreaInsets();
   const [idea, setIdea] = useState("");
   const [format, setFormat] = useState<(typeof FORMATS)[number]>("Short");
   const [length, setLength] = useState<(typeof LENGTHS)[number]>("30s");
+  const createProject = useCreateProject();
+  const delivery = useStudioStore((state) => state.delivery);
+  const clone = useVoicesQuery().data?.[0];
 
   const start = () => {
-    // Closes this modal and opens the Studio tab with the idea. Nothing is sent to the agent yet.
-    router.navigate({ pathname: "/studio", params: { idea: idea.trim(), format, length } });
+    const brief = idea.trim();
+    if (!brief) {
+      Alert.alert("Describe your idea first", "Or tap one of the examples below.");
+      return;
+    }
+    createProject.mutate(
+      {
+        title: titleFrom(brief),
+        brief,
+        // Short and Narration are both one voice; the brief tells the agent which style to write
+        format: format === "Dialogue" ? "DIALOGUE" : "VOICEOVER",
+        target_seconds: parseInt(length, 10),
+      },
+      {
+        // Closes this modal and opens the Studio tab on the new project. Nothing is sent to the agent yet.
+        onSuccess: (project) => router.navigate({ pathname: "/studio", params: { projectId: project.id } }),
+        onError: (error) => Alert.alert("Couldn't start the voice-over", messageFor(error)),
+      },
+    );
   };
 
   return (
@@ -86,7 +126,9 @@ export default function NewVoiceOver() {
           </View>
           <View className="flex-1 gap-px">
             <Text className={label}>Voice</Text>
-            <Text className="text-[15px] font-bold text-ink">You (cloned) · Energetic</Text>
+            <Text className="text-[15px] font-bold text-ink">
+              {clone ? `${clone.name} (cloned)` : "Library voice"} · {delivery}
+            </Text>
           </View>
           <Text className={label}>Change ›</Text>
         </View>
@@ -110,9 +152,14 @@ export default function NewVoiceOver() {
         <Pressable
           accessibilityRole="button"
           onPress={start}
+          disabled={createProject.isPending}
           className="h-[54px] items-center justify-center rounded-2xl bg-button active:opacity-80"
         >
-          <Text className="text-base font-bold text-on-button">Start with Timbo</Text>
+          {createProject.isPending ? (
+            <ActivityIndicator color={colors["on-button"]} />
+          ) : (
+            <Text className="text-base font-bold text-on-button">Start with Timbo</Text>
+          )}
         </Pressable>
       </View>
     </KeyboardAvoidingView>

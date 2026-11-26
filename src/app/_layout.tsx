@@ -1,6 +1,9 @@
 import { ClerkProvider, useAuth } from "@clerk/expo";
 import { tokenCache } from "@clerk/expo/token-cache";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { Stack } from "expo-router";
+
+import { queryClient } from "@/lib/query/client";
 
 import "@/global.css";
 
@@ -12,9 +15,12 @@ if (!publishableKey) {
 
 export default function RootLayout() {
   return (
-    <ClerkProvider publishableKey={publishableKey} tokenCache={tokenCache}>
-      <RootNavigator />
-    </ClerkProvider>
+    // Server data cache for every screen; Settings clears it on sign out
+    <QueryClientProvider client={queryClient}>
+      <ClerkProvider publishableKey={publishableKey} tokenCache={tokenCache}>
+        <RootNavigator />
+      </ClerkProvider>
+    </QueryClientProvider>
   );
 }
 

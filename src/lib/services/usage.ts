@@ -1,0 +1,34 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+// Voice-overs recorded since local midnight, for the free plan's daily limit.
+// Only successful calls are logged, so failed ones never count.
+export async function countGenerationsToday(supabase: SupabaseClient, userId: string) {
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+
+  const { count, error } = await supabase
+    .from("usage_events")
+    .select("*", { count: "exact", head: true })
+    .eq("user_id", userId)
+    .eq("kind", "TTS")
+    .gte("created_at", midnight.toISOString());
+
+  if (error) throw error;
+  return count ?? 0;
+}
+
+// Total AI cost since the 1st of this month
+export async function getCostThisMonth(supabase: SupabaseClient, userId: string) {
+  const monthStart = new Date();
+  monthStart.setDate(1);
+  monthStart.setHours(0, 0, 0, 0);
+
+  const { data, error } = await supabase
+    .from("usage_events")
+    .select("cost_usd")
+    .eq("user_id", userId)
+    .gte("created_at", monthStart.toISOString());
+
+  if (error) throw error;
+  return data.reduce((total, row) => total + Number(row.cost_usd), 0);
+}

@@ -1,25 +1,54 @@
 import { useUser } from "@clerk/expo";
 import { router } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { useEffect } from "react";
-import { Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Platform, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Avatar } from "@/components/avatar";
 import { NewVoiceOverButton } from "@/components/new-voice-over-button";
+import { Timbo } from "@/components/timbo";
 import { Waveform } from "@/components/waveform";
 import colors from "@/constants/colors";
+import { useLatestGenerationQuery } from "@/hooks/queries/use-generations-query";
+import { useProjectsQuery } from "@/hooks/queries/use-projects-query";
+import { useUsageQuery } from "@/hooks/queries/use-usage-query";
+import { useVoicesQuery } from "@/hooks/queries/use-voices-query";
 import { useBiometrics } from "@/hooks/use-biometrics";
 import { markAskedToEnable, wasAskedToEnable } from "@/lib/biometrics";
 
 const tile = "gap-1.5 rounded-tile border border-line bg-card p-3.5";
 const label = "text-[13px] text-muted";
 
+function greeting() {
+  const hour = new Date().getHours();
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
+}
+
+// 58 → "0:58"
+function formatDuration(seconds: number) {
+  const whole = Math.round(seconds);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}
+
 export default function Home() {
   const insets = useSafeAreaInsets();
   const { user } = useUser();
   const { status: biometrics } = useBiometrics();
   const today = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" });
+
+  const projects = useProjectsQuery();
+  const usage = useUsageQuery();
+  const latest = useLatestGenerationQuery();
+  const voices = useVoicesQuery();
+  const [refreshing, setRefreshing] = useState(false);
+
+  const drafts = projects.data?.filter((project) => project.status === "DRAFT") ?? [];
+  const clone = voices.data?.[0];
+  const render = latest.data;
+  const loadFailed = projects.isError || usage.isError || latest.isError || voices.isError;
 
   // Falls back to the part of the email before the @ for accounts made without a name
   const email = user?.primaryEmailAddress?.emailAddress ?? "";
@@ -36,6 +65,12 @@ export default function Home() {
     });
   }, [biometrics.state, userId]);
 
+  const refresh = async () => {
+    setRefreshing(true);
+    await Promise.all([projects.refetch(), usage.refetch(), latest.refetch(), voices.refetch()]);
+    setRefreshing(false);
+  };
+
   return (
     <View className="flex-1 bg-background">
       <ScrollView
@@ -44,12 +79,13 @@ export default function Home() {
         // Bottom padding leaves room for the floating "+" so the last card isn't hidden behind it
         contentContainerClassName="gap-2.5 px-4 pt-4 pb-[110px]"
         contentContainerStyle={Platform.OS === "android" ? { paddingTop: insets.top + 16 } : undefined}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
       >
         <View className="mb-2 flex-row items-start justify-between px-1">
           <View className="gap-1">
             <Text className="text-sm text-muted">{today}</Text>
             <Text className="text-[30px] font-extrabold leading-[34px] tracking-[-0.6px] text-ink">
-              Good evening,{"\n"}
+              {greeting()},{"\n"}
               {name}
             </Text>
           </View>
@@ -62,6 +98,10 @@ export default function Home() {
             <Avatar name={name} imageUrl={user?.hasImage ? user.imageUrl : null} />
           </Pressable>
         </View>
+
+        {loadFailed && (
+          <Text className="px-1 text-sm text-danger">Couldn&apos;t load everything. Pull down to try again.</Text>
+        )}
 
         <Pressable
           accessibilityRole="button"
@@ -82,53 +122,95 @@ export default function Home() {
           <View className={`${tile} flex-1`}>
             <Text className={label}>Today</Text>
             <Text className="text-[32px] font-extrabold tracking-[-0.6px] text-ink">
-              7<Text className="text-[15px] font-semibold text-muted"> left</Text>
+              {usage.data?.left ?? "–"}
+              <Text className="text-[15px] font-semibold text-muted"> left</Text>
             </Text>
-            <Text className={label}>of 10 today</Text>
+            <Text className={label}>of {usage.data?.limit ?? "–"} today</Text>
             <View className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-line">
-              <View className="h-full w-[70%] bg-accent" />
+              <View
+                className="h-full bg-accent"
+                style={{ width: usage.data ? `${(usage.data.left / usage.data.limit) * 100}%` : 0 }}
+              />
             </View>
           </View>
 
-          <View className={`${tile} flex-1`}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.navigate("/voices")}
+            className={`${tile} flex-1 active:opacity-80`}
+          >
             <Text className={label}>Your voice</Text>
-            <Text className="text-base font-bold text-ink">Piyush (cloned)</Text>
-            <Waveform bars={20} height={26} seed={9} barWidth={3} />
-            <Text className={label}>Used 12 times</Text>
-          </View>
+            <Text className="text-base font-bold text-ink" numberOfLines={1}>
+              {clone ? `${clone.name} (cloned)` : "Clone your voice"}
+            </Text>
+            <Waveform bars={20} height={26} seed={9} barWidth={3} color={clone ? undefined : colors.line} />
+            <Text className={label}>{clone ? "Ready to use" : "10 to 20 seconds of you"}</Text>
+          </Pressable>
         </View>
 
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.navigate("/library")}
-          className={`${tile} flex-row items-center gap-3 active:opacity-80`}
-        >
-          <View className="h-10 w-10 items-center justify-center rounded-full bg-button">
-            <SymbolView name={{ ios: "play.fill", android: "play_arrow" }} size={16} tintColor={colors["on-button"]} />
-          </View>
-          <View className="flex-1 gap-0.5">
-            <Text className="text-base font-bold text-ink">AI coding agents explained</Text>
-            <Text className={label}>Last render · 0:58 · $0.0000</Text>
-          </View>
-          <Text className="overflow-hidden rounded-tag bg-ok-soft px-2 py-[3px] text-xs font-bold text-ok">Ready</Text>
-        </Pressable>
+        {render ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.navigate("/library")}
+            className={`${tile} flex-row items-center gap-3 active:opacity-80`}
+          >
+            <View className="h-10 w-10 items-center justify-center rounded-full bg-button">
+              <SymbolView name={{ ios: "play.fill", android: "play_arrow" }} size={16} tintColor={colors["on-button"]} />
+            </View>
+            <View className="flex-1 gap-0.5">
+              <Text className="text-base font-bold text-ink" numberOfLines={1}>
+                {render.projects?.title ?? "Untitled"}
+              </Text>
+              <Text className={label}>
+                Last render · {formatDuration(render.seconds ?? 0)} · ${(render.cost_usd ?? 0).toFixed(4)}
+              </Text>
+            </View>
+            <Text className="overflow-hidden rounded-tag bg-ok-soft px-2 py-[3px] text-xs font-bold text-ok">Ready</Text>
+          </Pressable>
+        ) : (
+          // Empty state until the first voice-over is recorded
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push("/new")}
+            className={`${tile} flex-row items-center gap-3 active:opacity-80`}
+          >
+            <Timbo state="idle" size={40} />
+            <View className="flex-1 gap-0.5">
+              <Text className="text-base font-bold text-ink">No voice-overs yet</Text>
+              <Text className={label}>Your first one will show up here</Text>
+            </View>
+          </Pressable>
+        )}
 
-        <View className="mt-2 flex-row items-baseline justify-between px-1">
-          <Text className="text-lg font-bold text-ink">Drafts</Text>
-          <Text className={label}>1</Text>
-        </View>
+        {drafts.length > 0 && (
+          <>
+            <View className="mt-2 flex-row items-baseline justify-between px-1">
+              <Text className="text-lg font-bold text-ink">Drafts</Text>
+              <Text className={label}>{drafts.length}</Text>
+            </View>
 
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.navigate("/studio")}
-          className={`${tile} flex-row items-center gap-3 active:opacity-80`}
-        >
-          <View className="flex-1 gap-0.5">
-            <Text className="text-base font-bold text-ink">Next.js prefetching</Text>
-            <Text className={label}>15s · v2 · waiting for approval</Text>
-          </View>
-          <Text className="overflow-hidden rounded-tag bg-warn-soft px-2 py-[3px] text-xs font-bold text-warn">Draft</Text>
-        </Pressable>
+            {drafts.map((draft) => (
+              <Pressable
+                key={draft.id}
+                accessibilityRole="button"
+                onPress={() => router.navigate({ pathname: "/studio", params: { projectId: draft.id } })}
+                className={`${tile} flex-row items-center gap-3 active:opacity-80`}
+              >
+                <View className="flex-1 gap-0.5">
+                  <Text className="text-base font-bold text-ink" numberOfLines={1}>
+                    {draft.title}
+                  </Text>
+                  <Text className={label}>
+                    {draft.target_seconds}s · {draft.revision ? `v${draft.revision} · waiting for approval` : "No script yet"}
+                  </Text>
+                </View>
+                <Text className="overflow-hidden rounded-tag bg-warn-soft px-2 py-[3px] text-xs font-bold text-warn">
+                  Draft
+                </Text>
+              </Pressable>
+            ))}
+          </>
+        )}
       </ScrollView>
 
       <NewVoiceOverButton />

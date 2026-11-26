@@ -7,6 +7,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Timbo } from "@/components/timbo";
 import colors from "@/constants/colors";
+import { useProjectQuery } from "@/hooks/queries/use-projects-query";
+import { usePlan } from "@/hooks/use-plan";
 
 const SAMPLE_IDEA = "20s Short on how Next.js prefetches links. Use the official docs.";
 
@@ -22,7 +24,10 @@ const tag = "overflow-hidden rounded-tag bg-accent-soft px-2 py-[3px] text-xs fo
 
 export default function Studio() {
   const insets = useSafeAreaInsets();
-  const { idea } = useLocalSearchParams<{ idea?: string }>();
+  // Opened from New voice-over or a Home draft; the agent and script steps below are still mock UI
+  const { projectId } = useLocalSearchParams<{ projectId?: string }>();
+  const { data: project } = useProjectQuery(projectId);
+  const { pro } = usePlan();
   const [message, setMessage] = useState("");
   const [sent, setSent] = useState<string[]>([]);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
@@ -51,11 +56,12 @@ export default function Studio() {
     <KeyboardAvoidingView className="flex-1 bg-background" behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <View className="flex-row items-center justify-between px-5 pb-3" style={{ paddingTop: insets.top + 12 }}>
         <Text className="text-[26px] font-extrabold tracking-[-0.3px] text-ink">Studio</Text>
-        <Text className={tag}>Free · Nemotron</Text>
+        {/* The Pro model gets picked from OpenRouter once the credits arrive */}
+        <Text className={tag}>{pro ? "Pro" : "Free · Nemotron"}</Text>
       </View>
 
       <ScrollView contentContainerClassName="gap-3 px-4 pb-4" keyboardShouldPersistTaps="handled">
-        <Text className={userBubble}>{idea || SAMPLE_IDEA}</Text>
+        <Text className={userBubble}>{project?.brief || SAMPLE_IDEA}</Text>
 
         <View className="flex-row items-center gap-3">
           <Timbo state="thinking" size={46} />

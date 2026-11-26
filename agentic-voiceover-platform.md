@@ -182,7 +182,9 @@ Full logs and scripts: `planning/openrouter/` (`LEARNINGS.md`, `AGENT_LEARNINGS.
     3. The app refreshes the session, and `has()` turns true.
   - Not an embedded WebView: Google sign-in is blocked there (`disallowed_useragent`).
   - In development the phone opens the page from the Expo dev server at `http://<laptop-ip>:8081/upgrade`. Dev instances use Clerk's shared test Stripe account.
-  - The web page doesn't share the app's session, so the user signs in on the web once. Safari and Chrome remember it after that.
+  - **Signed in on the web via Clerk's Native to Web SSO** (released 25 Nov 2026, `@clerk/expo` 4.17+): `prepareSessionTransfer({ destination, presentation: "browser" })` gives a one-time link (60s) that opens the page signed in as the app's user. iOS opens it in the auth sheet; Android uses `openInBrowser` (system browser, needs `expo-intent-launcher` + `expo-application`), because Custom Tabs can't redeem it. Turn on **Native to Web SSO** under Native applications in the Clerk Dashboard (free in development, Pro/Business plan in production).
+  - The plan is checked with `has({ plan: "pro" })`; feature keys on the pricing card are labels only. Limits live in `src/lib/plans.ts`.
+  - NativeWind on web needs `darkMode: "class"` in `tailwind.config.js`, or the upgrade page throws "Cannot manually set color scheme". Restart with `npx expo start -c` after changing it.
   - Clerk Billing limits (from Clerk's FAQ): USD only, Stripe only, 0.7% fee plus Stripe fees, no 3D Secure, and **not available in India**. App Store and Play rules generally require their own billing for digital subscriptions.
 - **Questions for Clerk:**
   - India availability.
@@ -365,6 +367,86 @@ Everything we hit while building, in order, so the video can show the real fixes
 - **Lint `react-hooks/set-state-in-effect`:** don't call a function that sets state straight from `useEffect`. Await the result, then set state, with an `active` flag for cleanup.
 - **Profile photo:** `user.setProfileImage({ file: "data:image/jpeg;base64,..." })` works on React Native. The image comes from `expo-image-picker` with `base64: true`. Call `user.reload()` afterwards so the avatars update.
 
+## Build Log, part 2: Database, data layer and subscriptions (26 Nov 2026)
+
+### Supabase with Clerk (same as Wealth)
+- **Steps, in order:**
+  1. Supabase → Authentication → Sign In / Providers → Third-Party Auth → **Clerk**, paste the Clerk **Frontend API URL** (Clerk → API keys). No JWT template, no shared secret.
+  2. Supabase → Connect → Expo: install `@supabase/supabase-js`, copy `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_KEY` (the **publishable** key, `sb_publishable_…`) into `.env`.
+  3. `src/lib/supabase.ts`: `createClerkSupabaseClient(getToken)` with `accessToken`. `src/hooks/use-supabase.ts`: memoized client.
+  4. Run `scripts/schema.sql` in the SQL Editor (tables + RLS on `auth.jwt()->>'sub'`).
+  5. `src/hooks/use-user-sync.ts`: upsert the user on sign-in, called from the tabs layout.
+- **Differences from Wealth to mention:**
+  - `useSupabase` uses `[getToken]` deps instead of `[]` (same result, no lint warning).
+  - The sync upserts every time, so name and photo changes from Settings reach the `users` table.
+  - `users` has a delete policy; Delete account removes the row first, and every table cascades.
+- **Not needed:** Clerk's "Connect with Supabase" `role` claim step. Wealth worked without it, and so does Timbr.
+- **Schema review (good on-camera moment):** started with 7 tables, cut to 5 after comparing with Outpost.
+  - Dropped `messages`: like Outpost's `useChat`, the chat lives in screen state. We save what the agent produces, not the conversation.
+  - Dropped `script_versions`: the script is a column on `projects`, with a `revision` counter for the "v1, v2" labels. Each `generations` row keeps its own copy of the script.
+  - Kept `usage_events`, unlinked from projects, so deleting a clip can't reset the daily limit (Outpost's `AgentPrompt` idea).
+- **The blueprint artifact has an ER diagram** of the final schema, with crow's-foot lines for every foreign key.
+
+### Supabase bugs and gotchas
+- **"Could not find the table 'public.users' in the schema cache"** after signing in: the schema hadn't been run yet. Run `scripts/schema.sql`.
+- **Supabase CLI hangs with no output** (`supabase link`, `db query --remote`): it waits on a hidden terminal prompt. Running it inside a pseudo-terminal works: `script -q /dev/null npx supabase db query --remote=<ref> --agent yes --yes --file scripts/schema.sql`.
+- **CLI checks:** the CLI's database role is `supabase_read_only_user`, which can't see other roles' grants in `information_schema`. Use `has_table_privilege('authenticated', 'public.users', 'INSERT')` instead.
+- **New tables were already granted to `authenticated`** on this project, so no extra `grant` was needed.
+- **`supabase/.temp`** is the CLI's cache; it's in `.gitignore`.
+
+### TanStack Query + Zustand (server state vs app state)
+- **Packages:** `zustand`, `expo-network` (installed with `npx expo install`); `@tanstack/react-query` was already there.
+- **Files:**
+  - `src/lib/query/client.ts`: `staleTime: 30s`, `retry: 1`, plus React Native's `focusManager` (AppState) and `onlineManager` (expo-network).
+  - `src/lib/query/keys.ts`: every key includes the Clerk user id; detail keys start with their list key.
+  - `src/lib/services/*`: plain functions that **throw** on error (the fix from Wealth, so `isError` and retry work).
+  - `src/hooks/queries/*` and `src/hooks/mutations/*`: `enabled: !!user`, mutations invalidate through the key factory.
+  - `src/store/studio-store.ts`: voice, delivery, speed (not persisted yet).
+- **Provider** in the root layout above `ClerkProvider`; `queryClient.clear()` on sign out and delete account.
+- **Bug:** `focusManager`/`onlineManager` listeners attached at import crashed the **web** build with "window is not defined" (the web page is server-rendered). Fix: attach them only when `Platform.OS !== "web"`; TanStack handles the browser itself.
+
+### Home and New voice-over with real data
+- **Home:** greeting by time of day; Today tile counts today's `TTS` usage against the plan's limit; Your voice shows the clone or "Clone your voice"; Last render shows the newest finished clip or Timbo's empty state; Drafts lists real projects; pull to refresh.
+- **New voice-over:** "Start with Timbo" creates a project (title from the idea, brief, format, length) and opens Studio on it. "Short" and "Narration" both save as `VOICEOVER`.
+- **Supabase join:** `.select("*, projects(title)")` on `generations` gets the project title in one request.
+
+### Settings
+- **Plan card matches the design:** blue gradient with React Native's built-in `backgroundImage: "linear-gradient(…)"` (RN 0.88, no extra package). RN has linear and radial gradients but **no conic**, so the usage ring is drawn with `react-native-svg` (`strokeDasharray`).
+- **Stats** are real for this month (voice-overs, minutes of audio, clones) in one card with dividers.
+- **Help and feedback** opens `mailto:support@example.com`. Just call `Linking.openURL` in a try/catch: on iOS `canOpenURL` can report false for `mailto` unless the scheme is declared.
+- **Privacy policy row removed.**
+
+### Subscriptions with Clerk Billing
+- **Dashboard setup:**
+  1. Billing → Settings: turn on billing **for users**, with the Clerk development gateway (shared test Stripe, no Stripe account needed).
+  2. Subscription plans → Plans for Users: rename the default **Free** (`free_user`, $0) and add **Pro** (`pro`, $5/month, publicly available).
+  3. Add the features to each plan (labels on the pricing card).
+  4. Native applications: turn on **Native to Web SSO**.
+- **Plan features (display only, the code never reads them):**
+  - Free: 10 voice-overs a day, Studio agent on free models, 3 library voices, 1 cloned voice, Dialogue mode.
+  - Pro: Frontier agent model, Premium voices, 50 voice-overs a day, All library voices, Dialogue mode, Unlimited cloned voices.
+- **Decision: check the plan, not feature keys.** `usePlan()` uses `has({ plan: "pro" })` and returns the limits from `src/lib/plans.ts`. Feature keys only matter with several paid tiers.
+- **Checkout is web-only** (Clerk docs: no native checkout, no Apple/Google in-app purchase). So:
+  - `src/app/upgrade.web.tsx` shows `<PricingTable />` from `@clerk/expo/web`. In manage mode (`?manage=1`) it shows `<UserProfile routing="hash" />` opened on `#/billing`, which is where Cancel, cards and invoices live; the PricingTable has no cancel button.
+  - `src/app/upgrade.tsx` is a native fallback that redirects to Settings. Expo Router requires it: "does not have a fallback sibling file without a platform extension".
+  - `src/hooks/use-upgrade.ts` opens the page served by the Expo dev server at `http://<hostUri>/upgrade` and passes a return link (`Linking.createURL("settings")`, so `exp://…` in Expo Go and `timbr://` in a dev build). After the sheet closes it calls `getToken({ skipCache: true })` and `user.reload()` so `has()` sees the new plan.
+  - The return link is checked on the page (`timbr://` or `exp://` only), so it can't redirect to another site.
+- **Signed in on the web automatically: Clerk's Native to Web SSO** (released 25 Nov 2026, `@clerk/expo` 4.17+, import from `@clerk/expo/native-to-web`).
+  - iOS: `prepareSessionTransfer({ destination, presentation: "browser" })` gives a one-time link (60 seconds), opened with `WebBrowser.openAuthSessionAsync`. Works in Expo Go.
+  - Android: Chrome Custom Tabs can't redeem the link (`cross_site_request`), so it uses `openInBrowser` (system browser), which needs `expo-intent-launcher` and `expo-application`. In Expo Go the package name is Expo Go's, so Android likely needs a development build.
+  - If the transfer fails, the page lands with `__clerk_status=session_transfer_failed` and `__clerk_error_code`; the page shows a message.
+  - Free in development; production needs Clerk's Pro or Business plan.
+  - Before this existed, the only option was a server minting a sign-in token with the secret key, which Timbr doesn't have.
+- **Cancelling:** Clerk downgrades at the end of the billing cycle, so the app keeps showing Pro until the renewal date.
+- **Considered and rejected:** native subscription management. The JS SDK has `subscriptionItem.cancel()` and `getStatements()`, but Clerk documents native Billing as read-only, so management stays on the web page.
+
+### Subscription bugs and gotchas
+- **"Cannot manually set color scheme, as dark mode is type 'media'"** on the upgrade page: `userInterfaceStyle: "light"` makes NativeWind set the scheme on web, which only works with `darkMode: "class"` in `tailwind.config.js`. **Restart with `npx expo start -c`**; without clearing the cache the old stylesheet keeps throwing.
+- **"useSubscription can only be used within the ClerkProvider":** importing `@clerk/react/experimental` loads a second build of Clerk's React code, so its context differs from the one `@clerk/expo` sets up. Fix: `clerk.billing.getSubscription({})` through `useClerk()`, wrapped in a TanStack query (`useSubscriptionQuery`).
+- **"The billing feature for users is not enabled for this instance"** from Clerk's API: billing was on, but not for **users**.
+- **Pricing card text:** a feature name had a trailing tab and the Pro description a trailing blank line (cosmetic, from copy-paste).
+- **zsh gotcha:** a loop variable named `path` overwrites `PATH` in zsh, so every command after it is "not found".
+
 ## Open / Next Steps
 
 - [ ] OpenRouter reply: credits, and how long Fish free stays available
@@ -377,7 +459,12 @@ Everything we hit while building, in order, so the video can show the real fixes
   - No GIFs: they only support hard-edged transparency.
   - The app icon can't animate. For an animated splash, show the still splash first, then hand over to an in-app animated logo.
 - [x] Subscriptions: Clerk Billing with web checkout in a browser sheet
-- [ ] Ask Clerk: India availability, passing the Expo session to web checkout, native checkout plans
+- [ ] Ask Clerk: India availability, native checkout plans (passing the Expo session to the web is solved by Native to Web SSO)
+- [x] Supabase with Clerk, five-table schema, user sync
+- [x] TanStack Query + Zustand, Home and Settings with real data
+- [x] Upgrade to Pro and Manage subscription on iOS (Expo Go)
+- [ ] Test upgrade and manage on Android (likely needs a development build for Native to Web SSO)
+- [ ] Confirm the "Renews … · $5.00/mo" line on the Pro card (`clerk.billing.getSubscription` on React Native)
 - [ ] Pick Pro models from the live catalog once credits arrive
 - [ ] Curate and test 6–10 Fish library voices (names in mockups are placeholders)
 - [ ] Rerun the agent test with the code guards, and check that 15s comes out at about 15s
