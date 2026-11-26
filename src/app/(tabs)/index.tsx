@@ -2,7 +2,7 @@ import { useUser } from "@clerk/expo";
 import { router } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { useEffect, useState } from "react";
-import { Platform, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Platform, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Avatar } from "@/components/avatar";
@@ -13,14 +13,18 @@ import { Waveform } from "@/components/waveform";
 import colors from "@/constants/colors";
 import { useConfirmDeleteProject } from "@/hooks/mutations/use-library-mutations";
 import { useStartClone } from "@/hooks/mutations/use-voice-mutations";
-import { useLatestGenerationQuery } from "@/hooks/queries/use-generations-query";
 import { useLibraryQuery } from "@/hooks/queries/use-projects-query";
 import { useUsageQuery } from "@/hooks/queries/use-usage-query";
 import { useVoicesQuery } from "@/hooks/queries/use-voices-query";
 import { useBiometrics } from "@/hooks/use-biometrics";
+import { usePlan } from "@/hooks/use-plan";
+import { useUpgrade } from "@/hooks/use-upgrade";
 import { markAskedToEnable, wasAskedToEnable } from "@/lib/biometrics";
+import { messageFor } from "@/lib/errors";
 import { findFormat } from "@/lib/formats";
+import { PLAN_LIMITS } from "@/lib/plans";
 import type { LibraryProject } from "@/lib/services/projects";
+import { LIBRARY_VOICES } from "@/lib/voices";
 import { useStudioStore } from "@/store/studio-store";
 
 const tile = "gap-1.5 rounded-tile border border-line bg-card p-3.5";
@@ -55,15 +59,16 @@ export default function Home() {
   const projects = useLibraryQuery();
   const confirmDelete = useConfirmDeleteProject();
   const usage = useUsageQuery();
-  const latest = useLatestGenerationQuery();
+  const { pro } = usePlan();
+  const upgrade = useUpgrade();
+  const [planBusy, setPlanBusy] = useState(false);
   const voices = useVoicesQuery();
   const startClone = useStartClone();
   const [refreshing, setRefreshing] = useState(false);
 
   const recent = recentProjects(projects.data ?? []);
   const clone = voices.data?.[0];
-  const render = latest.data;
-  const loadFailed = projects.isError || usage.isError || latest.isError || voices.isError;
+  const loadFailed = projects.isError || usage.isError || voices.isError;
 
   // Falls back to the part of the email before the @ for accounts made without a name
   const email = user?.primaryEmailAddress?.emailAddress ?? "";
@@ -80,9 +85,20 @@ export default function Home() {
     });
   }, [biometrics.state, userId]);
 
+  // Opens the plans page in a browser sheet, already signed in
+  const openPlans = async () => {
+    setPlanBusy(true);
+    try {
+      await upgrade();
+    } catch (error) {
+      Alert.alert("Couldn't open the plans", messageFor(error));
+    }
+    setPlanBusy(false);
+  };
+
   const refresh = async () => {
     setRefreshing(true);
-    await Promise.all([projects.refetch(), usage.refetch(), latest.refetch(), voices.refetch()]);
+    await Promise.all([projects.refetch(), usage.refetch(), voices.refetch()]);
     setRefreshing(false);
   };
 
@@ -163,38 +179,25 @@ export default function Home() {
           </Pressable>
         </View>
 
-        {render ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.push({ pathname: "/generation/[id]", params: { id: render.id } })}
-            className={`${tile} flex-row items-center gap-3 active:opacity-80`}
-          >
-            <View className="h-10 w-10 items-center justify-center rounded-full bg-button">
-              <SymbolView name={{ ios: "play.fill", android: "play_arrow" }} size={16} tintColor={colors["on-button"]} />
-            </View>
-            <View className="flex-1 gap-0.5">
-              <Text className="text-base font-bold text-ink" numberOfLines={1}>
-                {render.projects?.title ?? "Untitled"}
-              </Text>
-              <Text className={label}>
-                Last render · {formatDuration(render.seconds ?? 0)} · ${(render.cost_usd ?? 0).toFixed(4)}
+        {/* Free only: what Pro adds. Pro users see their recordings under Recent instead. */}
+        {!pro && (
+          <View className="flex-row items-center gap-3 overflow-hidden rounded-tile bg-ink py-2.5 pl-2 pr-3">
+            <Timbo state="done" size={40} />
+            <View className="flex-1">
+              <Text className="text-[15px] font-bold text-white">Go Pro · $5/mo</Text>
+              <Text className="text-xs text-white/75" numberOfLines={1}>
+                {PLAN_LIMITS.pro.dailyVoiceOvers} a day, all {LIBRARY_VOICES.length} voices, unlimited clones
               </Text>
             </View>
-            <Text className="overflow-hidden rounded-tag bg-ok-soft px-2 py-[3px] text-xs font-bold text-ok">Ready</Text>
-          </Pressable>
-        ) : (
-          // Empty state until the first voice-over is recorded
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.push("/new")}
-            className={`${tile} flex-row items-center gap-3 active:opacity-80`}
-          >
-            <Timbo state="idle" size={40} />
-            <View className="flex-1 gap-0.5">
-              <Text className="text-base font-bold text-ink">No voice-overs yet</Text>
-              <Text className={label}>Your first one will show up here</Text>
-            </View>
-          </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={openPlans}
+              disabled={planBusy}
+              className="h-9 min-w-[84px] items-center justify-center rounded-[10px] bg-white px-3 active:opacity-80"
+            >
+              {planBusy ? <ActivityIndicator color={colors.ink} /> : <Text className="text-sm font-extrabold text-ink">Upgrade</Text>}
+            </Pressable>
+          </View>
         )}
 
         {recent.length > 0 && (

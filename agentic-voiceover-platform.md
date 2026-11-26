@@ -507,6 +507,7 @@ Everything we hit while building, in order, so the video can show the real fixes
   - **A clone in a dialogue:** Fish refuses it ("Reference audio cannot be combined with multi-speaker input", tested). So each line is recorded on its own, in order, and the MP3s are joined by appending the bytes. Fish's MP3s are bare 128 kbps mono frames with no header, so the joined file plays and decodes cleanly (checked with ffmpeg). This uses one request per line, out of the free 50 a day.
 
 ### Home: Recent and ideas (26 Nov 2026)
+- The **Last render** tile became a **Pro card** on Free (dark tile, "Timbr Pro · $5/mo", the Pro limits from `lib/plans.ts`, Upgrade to Pro opening the plans like Settings, celebrating mic-stand Timbo). Pro users get nothing there: Recent already has their recordings with ▶.
 - Home looked empty once nothing was a draft. **Drafts** became **Recent**: the last 4 projects (from the Library query, so it knows which have a recording), drafts first, each with a Draft tag, ▶ (opens the player) or Approved; swipe to delete; "See all" opens the Library.
 - A **Try one** section (3 ideas that opened Plan a voice-over filled in) was tried and removed; `new.tsx` still accepts `idea`, `format`, `length` and `speakers` params.
 

@@ -265,17 +265,6 @@ export default function Settings() {
 
         <PlanCard pro={pro} usage={usage.data} details={proDetails} busy={planBusy} onAction={openPlan} />
 
-        <SettingsGroup title="Studio">
-          <SettingsRow icon={{ ios: "mic.fill", android: "mic" }} title="Default voice" value="You (cloned)" soon />
-          <SettingsRow
-            icon={{ ios: "slider.horizontal.3", android: "tune" }}
-            title="Default speed"
-            value="1.0×"
-            soon
-            last
-          />
-        </SettingsGroup>
-
         <SettingsGroup title="Security">
           <SettingsRow
             icon={{ ios: biometrics.label === "Touch ID" ? "touchid" : "faceid", android: "fingerprint" }}
