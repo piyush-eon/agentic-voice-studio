@@ -1,10 +1,12 @@
 import { NativeTabs } from "expo-router/native-tabs";
 
+import { useNotificationTaps } from "@/hooks/use-notification-taps";
 import { useUserSync } from "@/hooks/use-user-sync";
 
 export default function TabsLayout() {
   // The tabs only render when signed in, so this is where the user row gets saved
   useUserSync();
+  useNotificationTaps();
 
   return (
     <NativeTabs>

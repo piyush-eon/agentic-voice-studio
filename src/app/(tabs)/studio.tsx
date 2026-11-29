@@ -28,6 +28,7 @@ import { usePlan } from "@/hooks/use-plan";
 import { useVoiceInfo } from "@/hooks/use-voice-info";
 import { isDialogue, parseDialogue } from "@/lib/dialogue";
 import { messageFor } from "@/lib/errors";
+import { watch } from "@/lib/notifications";
 import { queryKeys } from "@/lib/query/keys";
 import { estimateSeconds, wordBudget } from "@/lib/script-guards";
 import { AGENT_MODELS, modelLabel } from "@/lib/services/openrouter";
@@ -278,6 +279,8 @@ function EmptyStudio() {
 function StudioSession({ project, messages }: { project: Project; messages: Message[] }) {
   const agent = useAgent(project, messages);
   const elapsed = useElapsed(agent.startedAt, agent.working);
+  // While this chat is on screen, Timbo finishing doesn't also send a notification
+  useFocusEffect(useCallback(() => watch(`project:${project.id}`), [project.id]));
   const [message, setMessage] = useState("");
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const input = useRef<ComponentRef<typeof TextInput>>(null);

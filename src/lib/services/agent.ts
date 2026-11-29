@@ -192,5 +192,6 @@ export async function runAgentTurn({ project, history, message, saveDraft, onPro
     reply: reply ?? (saved ? "Here's the new draft. Want any changes?" : "I couldn't finish that one. Try asking again."),
     model,
     cost,
+    saved,
   };
 }

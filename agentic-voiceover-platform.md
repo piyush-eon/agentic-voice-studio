@@ -51,7 +51,7 @@
     - The i has no dot. The waveform continues over it, with short bars where the dot would be.
     - The dotless i uses Figtree 800's stem width (0.156em), but is shortened to about 0.89 of the x-height so the waveform clears it.
     - The small-size version (fewer, wider bars) is used at 22px and below.
-- **Splash:** the waveform t on `#f5f6f8` (light) or `#0e1014` (dark). The voiceprint ring (old Logo B) was dropped on 24 Nov.
+- **Splash:** the waveform t on `#f5f6f8` (light) or `#0e1014` (dark). The voiceprint ring (old Logo B) was dropped on 24 Nov. Applied 27 Nov in `app.json` (`expo-splash-screen` plugin, a `dark` variant), then switched from the t mark to the full **blue wordmark** at 200 wide (`wordmark-white` in dark); it replaced Expo's template blue `#208AEF`. Native splash config only applies in a build: Expo Go shows its own loading screen (just "Timbr"). So the root layout hides the native splash straight away and draws the same picture itself until Clerk has loaded and at least 800 ms have passed; that shows in Expo Go, and in a build it looks like one continuous splash.
 - **Colour:** the Studio blue already in the app.
   - Brand `#3d6ef5`.
   - Accent `#2f5fe0` (light) and `#5b8cff` (dark).
@@ -518,6 +518,13 @@ Everything we hit while building, in order, so the video can show the real fixes
 - The big square shows the voice photo filling it (a clone without a photo: its colour and initial); a dialogue shows both speakers side by side and dims whoever isn't talking.
 - Over a dark fade at the bottom: the line being spoken as a caption, and a waveform that turns white as it plays. Top: a format tag and, for a dialogue, "Adrian speaking".
 - Fish returns no timings, so the current line is estimated from word counts (approximate). The generation query now also selects `projects(format)`.
+
+### Notifications (27 Nov 2026)
+- **Local notifications only** (`expo-notifications`, no push server), which work in Expo Go: "Your script is ready" (or "Timbo replied") when an agent turn finishes, and "Your voice-over is ready" when a recording finishes. Tapping opens the chat in Studio or the player (`useNotificationTaps` in the tabs layout, `data: { projectId }` / `{ generationId }`).
+- Sent only when you aren't looking at the result: Studio and the player call `watch("project:<id>")` / `watch("generation:<id>")` on focus; shown as a banner even while the app is open.
+- Permission is asked the first time Timbo starts writing or a recording starts. Settings → Notifications shows On/Off; tapping asks, or opens the phone's Settings after a "no".
+- **Limit:** the work runs on the phone, so iOS pauses it a few seconds after leaving the app. The useful case is moving to another tab while Timbo writes (30–60s) or a recording runs.
+- Gotchas: Android needs a channel before the permission prompt appears; `Notifications.AndroidImportance` trips eslint's `import/namespace` (re-export), disabled on that line.
 
 ### Studio bugs and gotchas
 - **"Free requests used up" while cloning (26 Nov):** it was the real daily cap, 52 of 50 used, $0 spent (`GET /api/v1/key` shows `free_model_daily_requests`). The 429 for it has `X-RateLimit-Remaining: 0` and `limit_source: "openrouter_free_tier_daily"`, and resets at 00:00 UTC (`X-RateLimit-Reset`). The app now says so with the reset time and doesn't retry; a busy model still retries. Every free model shares the 50: an agent turn uses up to 5, a clone 1, a dialogue with a clone 1 per line.

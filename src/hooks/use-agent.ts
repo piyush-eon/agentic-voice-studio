@@ -8,6 +8,7 @@ import { runAgentTurn, type AgentProgress } from "@/lib/services/agent";
 import { addExchange, type Message } from "@/lib/services/messages";
 import type { ChatMessage } from "@/lib/services/openrouter";
 import { saveScript, type Project } from "@/lib/services/projects";
+import { askForNotifications, notify } from "@/lib/notifications";
 import { logUsage } from "@/lib/services/usage";
 
 export type ChatBubble = { id: string; role: "user" | "assistant"; text: string };
@@ -38,6 +39,8 @@ export function useAgent(project: Project, saved: Message[]) {
   const [model, setModel] = useState<string | null>(null);
 
   const turn = useMutation({
+    // The first time Timbo starts writing is when the phone asks to allow notifications
+    onMutate: () => void askForNotifications().catch(() => {}),
     mutationFn: (message: string) =>
       runAgentTurn({
         project,
@@ -53,7 +56,15 @@ export function useAgent(project: Project, saved: Message[]) {
           return updated;
         },
       }),
-    onSuccess: ({ reply, model: answeredBy, cost }, message) => {
+    onSuccess: ({ reply, model: answeredBy, cost, saved }, message) => {
+      // Only if you've moved on from this chat; the title may have just been set by the new draft
+      const title = queryClient.getQueryData<Project>(queryKeys.project(user?.id, project.id))?.title ?? project.title;
+      notify({
+        key: `project:${project.id}`,
+        title: saved ? "Your script is ready" : "Timbo replied",
+        body: saved ? `${title}: ${reply}` : reply,
+        target: { projectId: project.id },
+      }).catch(() => {});
       setModel(answeredBy);
       setHistory((previous) => [...previous, { role: "user", content: message }, { role: "assistant", content: reply }]);
       setBubbles((previous) => [...previous, { id: `reply-${Date.now()}`, role: "assistant", text: reply }]);

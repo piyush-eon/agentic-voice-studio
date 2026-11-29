@@ -1,56 +1,150 @@
-# Welcome to your Expo app 👋
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/wordmark/wordmark-white.png">
+    <img src="assets/brand/wordmark/wordmark-blue.png" alt="Timbr" width="300">
+  </picture>
+</p>
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+<p align="center">
+  The source code for a React Native project tutorial on the <a href="https://www.youtube.com/@RoadsideCoder">RoadsideCoder</a> YouTube channel.
+  <br>
+  Build an AI voice-over app with Expo and free OpenRouter models: an agent that researches and writes scripts, then voices them in a library voice or your own cloned voice.
+</p>
 
-## Get started
+<p align="center">
+  <img alt="Expo SDK 58" src="https://img.shields.io/badge/Expo-SDK%2058-000020?logo=expo&logoColor=white">
+  <img alt="React Native 0.88" src="https://img.shields.io/badge/React%20Native-0.88-61DAFB?logo=react&logoColor=black">
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white">
+  <img alt="OpenRouter" src="https://img.shields.io/badge/AI-OpenRouter-2f5fe0">
+  <img alt="Clerk" src="https://img.shields.io/badge/Auth-Clerk-6C47FF?logo=clerk&logoColor=white">
+  <img alt="Supabase" src="https://img.shields.io/badge/DB-Supabase-3ECF8E?logo=supabase&logoColor=white">
+</p>
 
-1. Install dependencies
+---
 
-   ```bash
-   npm install
-   ```
+## What it does
 
-2. Start the app
+1. **Describe the video.** "A 30s Short on why cats sleep so much", or a podcast intro, an ad, a story.
+2. **Timbo writes the script.** An AI agent researches the web when facts matter, writes to your target length and saves every draft. Ask for changes in the chat.
+3. **Approve and record.** Pick a voice and speed. The script's delivery tags (`[excited]`, `[whispering]`, `[break]`) are acted out, not read aloud.
+4. **Listen, share, export.** The player shows the speaker's photo with a live caption. Share or export the MP3.
 
-   ```bash
-   npx expo start
-   ```
+## Features
 
-In the output, you'll find options to open the app in a
+- **Studio agent:** a tool-calling agent on free models, with web research (`web_fetch`), a `save_script` tool, word-budget guards and a step timeline you can watch.
+- **Six formats:** Short, Explainer, Narration, Story, Ad and Podcast intro.
+- **One or two voices:** any format can be a Host and Guest conversation. Ask for "a dialogue" in the chat and Timbo switches.
+- **Voice cloning:** read a teleprompter for about 20 seconds, or upload a clip. Your clone works in single-voice and two-voice scripts.
+- **Library:** every project with an inline waveform player, script previews, format filters and swipe to delete.
+- **Free and Pro plans:** Clerk Billing with web checkout, already signed in through Native to Web SSO.
+- **Face ID sign-in,** local notifications when a script or voice-over is ready, and chats saved per project.
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+## Meet Timbo
 
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+<p>
+  <img src="assets/brand/mascot/orb-idle.png" alt="Timbo idle" width="64">
+  <img src="assets/brand/mascot/orb-listening.png" alt="Timbo listening" width="64">
+  <img src="assets/brand/mascot/orb-thinking.png" alt="Timbo thinking" width="64">
+  <img src="assets/brand/mascot/orb-done.png" alt="Timbo done" width="64">
+  <img src="assets/brand/mascot/orb-error.png" alt="Timbo error" width="64">
+</p>
 
-## Get a fresh project
+Timbo is the orb that writes your scripts. He idles, listens while you record a clone, thinks while he writes, and celebrates when it's done.
 
-When you're ready, run:
+## Tech stack
+
+| Layer              | What's used                                                                                             |
+| ------------------ | ------------------------------------------------------------------------------------------------------- |
+| App                | Expo SDK 58, React Native 0.88, Expo Router (native tabs), TypeScript                                   |
+| Styling            | NativeWind v4 (Tailwind classes)                                                                        |
+| Auth and billing   | Clerk: email code, Face ID, Clerk Billing                                                               |
+| Database and files | Supabase Postgres with row-level security on the Clerk user id, plus Storage for MP3s and voice samples |
+| Server state       | TanStack Query                                                                                          |
+| App state          | Zustand                                                                                                 |
+| Script agent       | OpenRouter chat completions with the `models` fallback array (free Nemotron models)                     |
+| Voice              | OpenRouter text to speech with Fish Audio S2.1 (free route): library voices, cloning, multi-speaker     |
+| Audio              | `expo-audio` for playback and recording, `expo-file-system` for caching                                 |
+
+## Getting started
+
+### What you need
+
+- Node 20+ and the [Expo Go](https://expo.dev/go) app on your phone
+- Free accounts on [Clerk](https://clerk.com), [Supabase](https://supabase.com) and [OpenRouter](https://openrouter.ai)
+
+### 1. Install
 
 ```bash
-npm run reset-project
+git clone https://github.com/piyush-eon/agentic-voice-studio.git
+cd agentic-voice-studio
+npm install
+cp .env.example .env
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+### 2. Clerk
 
-### Other setup steps
+1. Create an application with **Email verification code** sign-in.
+2. Under User & authentication, turn on **First and last name**.
+3. Copy the **Publishable key** into `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY`.
+4. For the Pro plan (optional):
+   - Billing → turn billing on for users. The development gateway needs no Stripe account.
+   - Add the plans `free_user` ($0) and `pro` ($5/month).
+   - Native applications → turn on **Native to Web SSO**.
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+### 3. Supabase
 
-## Learn more
+1. Authentication → Sign In / Providers → Third-Party Auth → add **Clerk**, and paste your Clerk **Frontend API URL**.
+2. Open the SQL Editor and run [`scripts/schema.sql`](scripts/schema.sql). It creates the tables, row-level security and the private `audio` storage bucket.
+3. Copy the project URL and the **publishable** key into `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_KEY`.
 
-To learn more about developing your project with Expo, look at the following resources:
+### 4. OpenRouter
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+Create an API key and paste it into `EXPO_PUBLIC_OPENROUTER_API_KEY`. Timbr only uses `:free` models, so it costs nothing.
 
-## Join the community
+> Free models allow **50 requests a day** per account. A Studio message uses up to 5, a recording 1, and a two-voice recording with a clone 1 per line. Adding $10 of credits raises the limit to 1,000 a day.
 
-Join our community of developers creating universal apps.
+### 5. Run it
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+```bash
+npx expo start
+```
+
+Scan the QR code with Expo Go. Face ID sign-in and the native splash screen need a development build: `npx expo run:ios` or `eas build --profile development`.
+
+## Project structure
+
+```
+src/
+  app/              Screens (Expo Router)
+    (tabs)/         Home, Studio, Voices, Library
+    clone.tsx       Clone your voice
+    new.tsx         Plan a voice-over
+    record.tsx      Pick voices and record
+    generation/     Recording and the player
+  components/       Shared UI (voice picker, waveform, Timbo, cards)
+  hooks/            Queries, mutations, the agent, audio players
+  lib/
+    services/       Supabase, OpenRouter and the agent loop
+    script-guards   Word budget and script clean-up
+    dialogue        Host and Guest parsing
+  store/            Zustand studio store
+scripts/schema.sql  Database, RLS and storage setup
+```
+
+## Scripts
+
+```bash
+npx expo start      # dev server
+npx expo lint       # ESLint
+npx tsc --noEmit    # type check
+```
+
+## A note on the API key
+
+To keep the tutorial simple and free, the app calls OpenRouter straight from the phone with an `EXPO_PUBLIC_` key, so anyone with the app could extract it. That's fine for a free-tier key with a spending limit. For a real release, move the agent and recording into a server function (for example, Supabase Edge Functions) and keep the key there.
+
+## Credits
+
+- Voices by [Fish Audio](https://fish.audio) through [OpenRouter](https://openrouter.ai).
+- Library voice photos from [Pravatar](https://pravatar.cc). Their only license note is "CC0" in the site title, so check before reusing them. The faces are not the people behind the voices.
+- Built by [RoadsideCoder](https://www.youtube.com/@RoadsideCoder) as a React Native project tutorial on YouTube, sponsored by OpenRouter.

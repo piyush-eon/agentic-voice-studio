@@ -5,8 +5,9 @@ import { useSupabase } from "@/hooks/use-supabase";
 import { saveAudio } from "@/lib/audio-cache";
 import { loadReference } from "@/lib/clone-reference";
 import { queryKeys } from "@/lib/query/keys";
-import { updateGeneration, uploadAudio, type Generation } from "@/lib/services/generations";
+import { updateGeneration, uploadAudio, type GenerationWithProject } from "@/lib/services/generations";
 import { createSpeech, SPEECH_MODEL, type VoiceReference } from "@/lib/services/openrouter";
+import { askForNotifications, notify } from "@/lib/notifications";
 import { logUsage } from "@/lib/services/usage";
 import { getVoices } from "@/lib/services/voices";
 import { findLibraryVoice } from "@/lib/voices";
@@ -36,7 +37,8 @@ export function useGenerateAudio() {
   const speed = useStudioStore((state) => state.speed);
 
   return useMutation({
-    mutationFn: async (generation: Generation) => {
+    onMutate: () => void askForNotifications().catch(() => {}),
+    mutationFn: async (generation: GenerationWithProject) => {
       await updateGeneration(supabase, generation.id, { status: "RUNNING", error: null });
 
       const clones = await queryClient.ensureQueryData({
@@ -92,6 +94,14 @@ export function useGenerateAudio() {
       });
       await logUsage(supabase, user!.id, { kind: "TTS", model: speech.model, cost_usd: 0 });
     },
+    // Only if you've left the Recording screen
+    onSuccess: (_result, generation) =>
+      notify({
+        key: `generation:${generation.id}`,
+        title: "Your voice-over is ready",
+        body: `${generation.projects?.title ?? "Your voice-over"} is recorded. Tap to listen.`,
+        target: { generationId: generation.id },
+      }).catch(() => {}),
     onError: (error, generation) =>
       updateGeneration(supabase, generation.id, {
         status: "FAILED",

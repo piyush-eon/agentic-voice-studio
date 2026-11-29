@@ -30,9 +30,13 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
-          "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "backgroundColor": "#f5f6f8",
+          "image": "./assets/brand/wordmark/wordmark-blue.png",
+          "imageWidth": 200,
+          "dark": {
+            "backgroundColor": "#0e1014",
+            "image": "./assets/brand/wordmark/wordmark-white.png"
+          }
         }
       ],
       [

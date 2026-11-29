@@ -1,5 +1,5 @@
 import { useClerk, useUser } from "@clerk/expo";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Constants from "expo-constants";
 import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
@@ -33,6 +33,7 @@ import { useUpgrade } from "@/hooks/use-upgrade";
 import { useSupabase } from "@/hooks/use-supabase";
 import { isCanceled } from "@/lib/biometrics";
 import { messageFor } from "@/lib/errors";
+import { askForNotifications, notificationsEnabled } from "@/lib/notifications";
 
 // Voice defaults, appearance and notifications are mock UI for now.
 const SUPPORT_EMAIL = "support@example.com";
@@ -58,6 +59,8 @@ export default function Settings() {
   const { data: subscription } = useSubscriptionQuery({ enabled: pro });
   const cost = useCostThisMonthQuery({ enabled: pro });
   const [planBusy, setPlanBusy] = useState(false);
+  // Read again whenever the app comes back to the front, e.g. after the phone's Settings app
+  const notifications = useQuery({ queryKey: ["notifications"], queryFn: notificationsEnabled });
   const [photoBusy, setPhotoBusy] = useState(false);
   const [biometricsBusy, setBiometricsBusy] = useState(false);
 
@@ -191,6 +194,13 @@ export default function Settings() {
   ];
 
   // Upgrade and Manage both open Clerk's pricing page in a browser sheet
+  // Off: ask (only possible once); after a "no", or to turn them off, the phone's Settings app decides
+  const toggleNotifications = async () => {
+    const enabled = !notifications.data && (await askForNotifications());
+    if (!enabled) Linking.openSettings();
+    notifications.refetch();
+  };
+
   const openPlan = async () => {
     setPlanBusy(true);
     try {
@@ -289,7 +299,14 @@ export default function Settings() {
 
         <SettingsGroup title="App">
           <SettingsRow icon={{ ios: "moon.fill", android: "dark_mode" }} title="Appearance" value="Light" soon />
-          <SettingsRow icon={{ ios: "bell.fill", android: "notifications" }} title="Notifications" soon last />
+          <SettingsRow
+            icon={{ ios: "bell.fill", android: "notifications" }}
+            title="Notifications"
+            caption="When a script or voice-over is ready"
+            value={notifications.data === undefined ? "" : notifications.data ? "On" : "Off"}
+            onPress={toggleNotifications}
+            last
+          />
         </SettingsGroup>
 
         <SettingsGroup title="Support">
