@@ -1,17 +1,18 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-// Voice-overs recorded since local midnight, for the free plan's daily limit.
+// Voice-overs recorded since the 1st of this month, for the plan's monthly limit.
 // Only successful calls are logged, so failed ones never count.
-export async function countGenerationsToday(supabase: SupabaseClient, userId: string) {
-  const midnight = new Date();
-  midnight.setHours(0, 0, 0, 0);
+export async function countGenerationsThisMonth(supabase: SupabaseClient, userId: string) {
+  const monthStart = new Date();
+  monthStart.setDate(1);
+  monthStart.setHours(0, 0, 0, 0);
 
   const { count, error } = await supabase
     .from("usage_events")
     .select("*", { count: "exact", head: true })
     .eq("user_id", userId)
     .eq("kind", "TTS")
-    .gte("created_at", midnight.toISOString());
+    .gte("created_at", monthStart.toISOString());
 
   if (error) throw error;
   return count ?? 0;

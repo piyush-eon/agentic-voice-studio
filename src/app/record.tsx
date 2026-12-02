@@ -13,6 +13,7 @@ import { useSupabase } from "@/hooks/use-supabase";
 import { useUpgrade } from "@/hooks/use-upgrade";
 import { isDialogue, parseDialogue } from "@/lib/dialogue";
 import { messageFor } from "@/lib/errors";
+import { PLAN_LIMITS } from "@/lib/plans";
 import { queryKeys } from "@/lib/query/keys";
 import { estimateSeconds } from "@/lib/script-guards";
 import { startGeneration } from "@/lib/services/generations";
@@ -22,7 +23,7 @@ import { SPEEDS, useStudioStore } from "@/store/studio-store";
 
 const label = "text-[13px] text-muted";
 
-// "Approve and record": voice and speed, with today's limit shown before it's spent. The emotion is
+// "Approve and record": voice and speed, with this month's limit shown before it's spent. The emotion is
 // already in the script's [tags], planned with the agent. A dialogue picks a voice for each speaker.
 // Recording approves the script, so only an approved script ever reaches the voice model.
 export default function Record() {
@@ -47,8 +48,10 @@ export default function Record() {
     if (!project || !user) return;
     if (usage.data && usage.data.left <= 0) {
       Alert.alert(
-        "That's today's limit",
-        pro ? "You've used all of today's voice-overs. More tomorrow." : "Free includes 10 voice-overs a day. Pro has 50.",
+        "That's this month's limit",
+        pro
+          ? "You've used all of this month's voice-overs. More on the 1st."
+          : `Free includes ${PLAN_LIMITS.free.monthlyVoiceOvers} voice-overs a month. Pro has ${PLAN_LIMITS.pro.monthlyVoiceOvers}.`,
         pro
           ? [{ text: "OK" }]
           : [
@@ -132,7 +135,7 @@ export default function Record() {
 
       <View className="flex-row justify-between">
         <Text className={label}>About {Math.round(estimateSeconds(project.word_count) / speed)}s long</Text>
-        <Text className={label}>{usage.data ? `Uses 1 of ${usage.data.left} left today` : " "}</Text>
+        <Text className={label}>{usage.data ? `Uses 1 of ${usage.data.left} left this month` : " "}</Text>
       </View>
       {lineByLine && (
         <Text className={label}>A cloned voice records the dialogue one line at a time, so it takes a little longer.</Text>

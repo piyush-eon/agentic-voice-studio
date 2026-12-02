@@ -10,7 +10,7 @@ export const queryKeys = {
   audioUrl: (userId?: string, path?: string | null) => ["audio", userId, path] as const,
   monthStats: (userId?: string) => ["generations", userId, "month"] as const,
   voices: (userId?: string) => ["voices", userId] as const,
-  usageToday: (userId?: string) => ["usage", userId, "today"] as const,
+  usageVoiceOvers: (userId?: string) => ["usage", userId, "voice-overs"] as const,
   usageMonth: (userId?: string) => ["usage", userId, "month"] as const,
   subscription: (userId?: string) => ["subscription", userId] as const,
 };

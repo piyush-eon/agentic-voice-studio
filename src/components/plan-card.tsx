@@ -37,7 +37,7 @@ function UsageRing({ left, limit, size = 72, stroke = 8 }: { left: number; limit
 type PlanCardProps = {
   pro: boolean;
   usage?: { left: number; limit: number };
-  // Pro only: lines like "Renews 24 Dec · $5.00/mo" and this month's AI cost
+  // Pro only: lines like "Renews 24 Dec · $9.99/mo" and this month's AI cost
   details?: string[];
   busy?: boolean;
   onAction: () => void;
@@ -57,7 +57,7 @@ export function PlanCard({ pro, usage, details = [], busy, onAction }: PlanCardP
           ))
         ) : (
           <Text className="text-[13px] text-white/90">
-            {usage ? `${usage.left} of ${usage.limit} generations left today` : "Checking today's usage…"}
+            {usage ? `${usage.left} of ${usage.limit} voice-overs left this month` : "Checking this month's usage…"}
           </Text>
         )}
         <Pressable

@@ -142,7 +142,7 @@ function StudioHeader({ model, onNewChat }: { model?: string | null; onNewChat?:
     <View className="flex-row items-center justify-between px-5 pb-3" style={{ paddingTop: insets.top + 12 }}>
       <Text className="text-[26px] font-extrabold tracking-[-0.3px] text-ink">Studio</Text>
       <View className="flex-row items-center gap-3">
-        {/* Free models on both plans for now; the Pro model comes with the OpenRouter credits */}
+        {/* Script writing stays on the free models on both plans; Pro's paid model is for recording */}
         <Text className={tag}>
           {pro ? "Pro" : "Free"} · {modelLabel(model ?? AGENT_MODELS[0])}
         </Text>

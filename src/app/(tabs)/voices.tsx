@@ -1,8 +1,10 @@
 import { Image } from "expo-image";
 import { SymbolView } from "expo-symbols";
+import { useState } from "react";
 import { ActionSheetIOS, ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { Chip } from "@/components/chip";
 import { VoiceAvatar } from "@/components/voice-avatar";
 import { Waveform } from "@/components/waveform";
 import colors from "@/constants/colors";
@@ -15,7 +17,7 @@ import { useVoiceInfo } from "@/hooks/use-voice-info";
 import { useVoicePreview } from "@/hooks/use-voice-preview";
 import { messageFor } from "@/lib/errors";
 import type { Voice } from "@/lib/services/voices";
-import { DEFAULT_VOICE, LIBRARY_VOICES, type LibraryVoice } from "@/lib/voices";
+import { ACCENTS, DEFAULT_VOICE, LIBRARY_VOICES, type Accent, type LibraryVoice } from "@/lib/voices";
 import { useStudioStore } from "@/store/studio-store";
 
 const label = "text-[13px] text-muted";
@@ -66,7 +68,7 @@ function PlayButton({ playing, loading, light, onPress }: { playing: boolean; lo
 }
 
 // Voices: your voice first on top, then what's in use (the selected voice, and a dialogue's Guest), then
-// your cloned voices as a list that fits any number of them, then the library voices.
+// your cloned voices as a list that fits any number of them, then the library voices, filtered by accent.
 export default function Voices() {
   const insets = useSafeAreaInsets();
   const { pro, limits } = usePlan();
@@ -80,6 +82,10 @@ export default function Voices() {
   const selected = useStudioStore((state) => state.voice) ?? DEFAULT_VOICE.id;
   const guestVoice = useStudioStore((state) => state.guestVoice);
   const setVoice = useStudioStore((state) => state.setVoice);
+  // null shows every accent
+  const [accent, setAccent] = useState<Accent | null>(null);
+  const libraryVoices = LIBRARY_VOICES.filter((voice) => !accent || voice.accent === accent);
+  const freeCount = LIBRARY_VOICES.filter((voice) => voice.free).length;
 
   // Your first clone, then the selected voice and a dialogue's Guest, each shown once
   const yours = clones[0]?.id;
@@ -101,7 +107,7 @@ export default function Voices() {
       return;
     }
     // Free plans get the first three; the rest open the plans, signed in
-    Alert.alert("A Pro voice", `${voice.name} and every other library voice come with Pro.`, [
+    Alert.alert("A Pro voice", `${voice.name} and every other library voice, in ${ACCENTS.length} accents, come with Pro.`, [
       { text: "Not now", style: "cancel" },
       { text: "See Pro", onPress: () => upgrade().catch((error) => Alert.alert("Couldn't open the plans", messageFor(error))) },
     ]);
@@ -253,11 +259,18 @@ export default function Voices() {
 
         <View className="flex-row items-baseline justify-between px-5 pt-3">
           <Text className="text-lg font-bold text-ink">Library voices</Text>
-          <Text className={label}>{pro ? "All unlocked" : "3 free · 4 with Pro"}</Text>
+          <Text className={label}>{pro ? "All unlocked" : `${freeCount} free · ${LIBRARY_VOICES.length - freeCount} with Pro`}</Text>
         </View>
 
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-1.5 px-4">
+          <Chip small label="All" selected={!accent} onPress={() => setAccent(null)} />
+          {ACCENTS.map((item) => (
+            <Chip key={item} small label={item} selected={accent === item} onPress={() => setAccent(item)} />
+          ))}
+        </ScrollView>
+
         <View className={listCard}>
-          {LIBRARY_VOICES.map((voice, index) => (
+          {libraryVoices.map((voice, index) => (
             <Pressable
               key={voice.id}
               accessibilityRole="button"
@@ -282,7 +295,7 @@ export default function Voices() {
                   )}
                 </View>
                 <Text className={label}>
-                  {voice.style} · {voice.gender}
+                  {voice.style} · {voice.accent} {voice.gender.toLowerCase()}
                 </Text>
               </View>
               {/* Previews play even for Pro voices, so you can hear what you'd get */}

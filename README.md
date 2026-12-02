@@ -88,7 +88,7 @@ cp .env.example .env
 3. Copy the **Publishable key** into `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY`.
 4. For the Pro plan (optional):
    - Billing → turn billing on for users. The development gateway needs no Stripe account.
-   - Add the plans `free_user` ($0) and `pro` ($5/month).
+   - Add the plans `free_user` ($0) and `pro` ($9.99/month).
    - Native applications → turn on **Native to Web SSO**.
 
 ### 3. Supabase
@@ -146,5 +146,6 @@ To keep the tutorial simple and free, the app calls OpenRouter straight from the
 ## Credits
 
 - Voices by [Fish Audio](https://fish.audio) through [OpenRouter](https://openrouter.ai).
-- Library voice photos from [Pravatar](https://pravatar.cc). Their only license note is "CC0" in the site title, so check before reusing them. The faces are not the people behind the voices.
+- Nandini's photo: ["I don't know about you, but I'm feeling 22!"](https://www.flickr.com/photos/61732052@N02/18230082861) by Flickr user 61732052@N02, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/), cropped.
+- The other library voice photos are from [Pravatar](https://pravatar.cc). Their only license note is "CC0" in the site title, so check before reusing them. The faces are not the people behind the voices.
 - Built by [RoadsideCoder](https://www.youtube.com/@RoadsideCoder) as a React Native project tutorial on YouTube, sponsored by OpenRouter.

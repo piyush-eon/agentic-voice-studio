@@ -4,17 +4,17 @@ import { useQuery } from "@tanstack/react-query";
 import { usePlan } from "@/hooks/use-plan";
 import { useSupabase } from "@/hooks/use-supabase";
 import { queryKeys } from "@/lib/query/keys";
-import { countGenerationsToday, getCostThisMonth } from "@/lib/services/usage";
+import { countGenerationsThisMonth, getCostThisMonth } from "@/lib/services/usage";
 
-// Today's voice-overs against the plan's daily limit
+// This month's voice-overs against the plan's monthly limit
 export function useUsageQuery() {
   const { user } = useUser();
   const supabase = useSupabase();
-  const limit = usePlan().limits.dailyVoiceOvers;
+  const limit = usePlan().limits.monthlyVoiceOvers;
 
   return useQuery({
-    queryKey: queryKeys.usageToday(user?.id),
-    queryFn: () => countGenerationsToday(supabase, user!.id),
+    queryKey: queryKeys.usageVoiceOvers(user?.id),
+    queryFn: () => countGenerationsThisMonth(supabase, user!.id),
     enabled: !!user,
     select: (used) => ({ used, limit, left: Math.max(limit - used, 0) }),
   });

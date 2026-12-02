@@ -121,7 +121,7 @@ export async function getLibrary(supabase: SupabaseClient, userId: string) {
 }
 
 // Deletes a project with its chat and recordings (the rows cascade), after removing its MP3s from
-// Storage. Its usage_events rows stay, so deleting doesn't give back today's voice-overs.
+// Storage. Its usage_events rows stay, so deleting doesn't give back this month's voice-overs.
 export async function deleteProject(supabase: SupabaseClient, projectId: string) {
   const { data: generations, error: listError } = await supabase
     .from("generations")

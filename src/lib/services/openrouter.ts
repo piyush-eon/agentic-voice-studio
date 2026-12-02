@@ -1,9 +1,23 @@
 // OpenRouter, called straight from the app with one key for both chat and speech (see the Backend Decision).
 const BASE_URL = "https://openrouter.ai/api/v1";
 
-// Free models only for now, on both plans, until the OpenRouter credits arrive.
-// Fish's free route is the only free text-to-speech model left.
-export const SPEECH_MODEL = "fish-audio/s2.1-pro-free:free";
+// Text to speech. Free uses Fish's free route (the only free text-to-speech model left). Pro records
+// voice-overs on Fish's paid route: the same voices and quality, without the shared 50-a-day free limit
+// or busy errors. Previews and a clone's first line stay on the free route for everyone.
+export const SPEECH_MODELS = {
+  free: "fish-audio/s2.1-pro-free:free",
+  pro: "fish-audio/s2.1-pro",
+};
+// Off until paid recordings are switched on; until then Pro records on the free route too
+export const PAID_SPEECH = false;
+
+export function speechModelFor(pro: boolean) {
+  return pro && PAID_SPEECH ? SPEECH_MODELS.pro : SPEECH_MODELS.free;
+}
+
+export function isPaidSpeech(model: string | null | undefined) {
+  return model === SPEECH_MODELS.pro;
+}
 
 // The Studio agent. OpenRouter tries each in order when one is busy; openrouter/free picks any free model.
 export const AGENT_MODELS = [
@@ -20,26 +34,42 @@ export function modelLabel(model: string) {
 
 function apiKey() {
   const key = process.env.EXPO_PUBLIC_OPENROUTER_API_KEY;
-  if (!key) throw new Error("Add EXPO_PUBLIC_OPENROUTER_API_KEY to the .env file");
+  if (!key)
+    throw new Error("Add EXPO_PUBLIC_OPENROUTER_API_KEY to the .env file");
   return key;
 }
 
 // The key's 50 free requests a day are used up (not just a busy model). They reset at midnight UTC,
 // and the response says when in X-RateLimit-Reset (milliseconds).
 function isDailyCap(response: Response) {
-  return response.status === 429 && response.headers.get("X-RateLimit-Remaining") === "0";
+  return (
+    response.status === 429 &&
+    response.headers.get("X-RateLimit-Remaining") === "0"
+  );
 }
 
 // Errors come back as JSON: { error: { message, code, metadata } }
 async function errorFrom(response: Response) {
   const body = await response.json().catch(() => null);
-  const message: string = body?.error?.message ?? `OpenRouter returned ${response.status}`;
-  if (isDailyCap(response) || body?.error?.metadata?.limit_source === "openrouter_free_tier_daily") {
+  const message: string =
+    body?.error?.message ?? `OpenRouter returned ${response.status}`;
+  if (
+    isDailyCap(response) ||
+    body?.error?.metadata?.limit_source === "openrouter_free_tier_daily"
+  ) {
     const reset = Number(response.headers.get("X-RateLimit-Reset"));
-    const time = reset ? new Date(reset).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "midnight UTC";
-    return new Error(`Today's 50 free requests are used up. They come back at ${time}.`);
+    const time = reset
+      ? new Date(reset).toLocaleTimeString([], {
+          hour: "numeric",
+          minute: "2-digit",
+        })
+      : "midnight UTC";
+    return new Error(
+      `Today's 50 free requests are used up. They come back at ${time}.`
+    );
   }
-  if (response.status === 429) return new Error("The free models are busy right now. Try again in a bit.");
+  if (response.status === 429)
+    return new Error("The free models are busy right now. Try again in a bit.");
   return new Error(message);
 }
 
@@ -51,18 +81,27 @@ async function fetchWithRetry(path: string, body: object) {
   for (let attempt = 0; ; attempt++) {
     const response = await fetch(`${BASE_URL}${path}`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${apiKey()}`, "Content-Type": "application/json" },
+      headers: {
+        Authorization: `Bearer ${apiKey()}`,
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify(body),
     });
     // Retrying won't help once the daily free requests are gone
-    const busy = (response.status === 429 && !isDailyCap(response)) || response.status === 503;
+    const busy =
+      (response.status === 429 && !isDailyCap(response)) ||
+      response.status === 503;
     if (!busy || attempt === 3) return response;
     await wait(1000 * 2 ** attempt);
   }
 }
 
 // Chat messages in OpenAI's format, which OpenRouter uses for every model
-export type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
+export type ToolCall = {
+  id: string;
+  type: "function";
+  function: { name: string; arguments: string };
+};
 export type ChatMessage =
   | { role: "system" | "user"; content: string }
   | { role: "assistant"; content: string | null; tool_calls?: ToolCall[] }
@@ -75,16 +114,31 @@ type ChatResponse = {
 };
 
 // One chat request (no streaming). Returns the reply, which model answered and what it cost.
-export async function createChatCompletion({ messages, tools }: { messages: ChatMessage[]; tools: object[] }) {
-  const response = await fetchWithRetry("/chat/completions", { models: AGENT_MODELS, messages, tools });
+export async function createChatCompletion({
+  messages,
+  tools,
+}: {
+  messages: ChatMessage[];
+  tools: object[];
+}) {
+  const response = await fetchWithRetry("/chat/completions", {
+    models: AGENT_MODELS,
+    messages,
+    tools,
+  });
   if (!response.ok) throw await errorFrom(response);
 
   const data: ChatResponse = await response.json();
   const message = data.choices[0]?.message;
-  if (!message) throw new Error("The model returned an empty reply. Try again.");
+  if (!message)
+    throw new Error("The model returned an empty reply. Try again.");
   return {
     // Only the fields we send back next time; the model's private "reasoning" is left out
-    message: { role: "assistant" as const, content: message.content, tool_calls: message.tool_calls },
+    message: {
+      role: "assistant" as const,
+      content: message.content,
+      tool_calls: message.tool_calls,
+    },
     model: data.model,
     promptTokens: data.usage?.prompt_tokens ?? 0,
     cost: data.usage?.cost ?? 0,
@@ -107,16 +161,30 @@ type SpeechRequest = {
   // Optional direction for the whole clip, e.g. "energetic, upbeat"
   instructions?: string;
   speed?: number;
+  // The free route unless a Pro recording passes the paid one (speechModelFor)
+  model?: string;
 };
 
-// Text to speech. Returns the MP3 bytes and OpenRouter's generation id (used later to look up the cost).
-export async function createSpeech({ input, voice, reference, instructions, speed }: SpeechRequest) {
+// Text to speech. Returns the MP3 bytes and OpenRouter's generation id (used to look up the cost).
+export async function createSpeech({
+  input,
+  voice,
+  reference,
+  instructions,
+  speed,
+  model = SPEECH_MODELS.free,
+}: SpeechRequest) {
   const response = await fetchWithRetry("/audio/speech", {
-    model: SPEECH_MODEL,
+    model,
     input,
     voice,
     input_references: reference
-      ? [{ type: "input_audio", input_audio: { data: reference.data, format: reference.format } }]
+      ? [
+          {
+            type: "input_audio",
+            input_audio: { data: reference.data, format: reference.format },
+          },
+        ]
       : undefined,
     instructions,
     speed,
@@ -128,6 +196,26 @@ export async function createSpeech({ input, voice, reference, instructions, spee
   return {
     audio: await response.arrayBuffer(),
     generationId: response.headers.get("X-Generation-Id"),
-    model: SPEECH_MODEL,
+    model,
   };
+}
+
+// What a paid request cost, in dollars. OpenRouter's stats can take a moment to appear after the
+// request, so it tries a few times; null if they never show up (the recording still saves).
+export async function getGenerationCost(generationId: string) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await wait(1500);
+    const response = await fetch(
+      `${BASE_URL}/generation?id=${encodeURIComponent(generationId)}`,
+      {
+        headers: { Authorization: `Bearer ${apiKey()}` },
+      }
+    );
+    if (response.ok) {
+      const body = await response.json().catch(() => null);
+      const cost = body?.data?.total_cost;
+      if (typeof cost === "number") return cost;
+    }
+  }
+  return null;
 }

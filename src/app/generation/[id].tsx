@@ -26,6 +26,8 @@ import { useClipFile } from "@/hooks/use-clip-file";
 import { useVoiceInfo } from "@/hooks/use-voice-info";
 import { cachedAudio } from "@/lib/audio-cache";
 import { messageFor } from "@/lib/errors";
+import { isPaidSpeech, speechModelFor } from "@/lib/services/openrouter";
+import { usePlan } from "@/hooks/use-plan";
 import { findFormat } from "@/lib/formats";
 import { watch } from "@/lib/notifications";
 import { countWords } from "@/lib/script-guards";
@@ -318,7 +320,7 @@ function Player({
       </View>
 
       <View className="flex-row justify-between border-t border-line pt-3">
-        <Text className="text-[13px] text-muted">Fish S2.1 · Free model</Text>
+        <Text className="text-[13px] text-muted">{isPaidSpeech(generation.model) ? "Fish S2.1 Pro" : "Fish S2.1 · Free model"}</Text>
         <Text className="text-[13px] text-muted">
           Cost ${(generation.cost_usd ?? 0).toFixed(4)}
         </Text>
@@ -332,6 +334,7 @@ function Player({
 export default function GenerationScreen() {
   const insets = useSafeAreaInsets();
   const { id, start } = useLocalSearchParams<{ id: string; start?: string }>();
+  const { pro } = usePlan();
   const { data: generation } = useGenerationQuery(id);
   const generate = useGenerateAudio();
   const clipFile = useClipFile();
@@ -462,7 +465,7 @@ export default function GenerationScreen() {
           </View>
           <View className="gap-2.5 rounded-card border border-line bg-card p-4">
             <Step label="Script approved" state="done" />
-            <Step label="Recording with Fish S2.1 (free)" state="running" />
+            <Step label={isPaidSpeech(speechModelFor(pro)) ? "Recording with Fish S2.1 Pro" : "Recording with Fish S2.1 (free)"} state="running" />
             <Step label="Saving to your library" state="waiting" />
           </View>
           <Text className="text-center text-[13px] text-muted">

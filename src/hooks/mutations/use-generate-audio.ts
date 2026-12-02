@@ -6,7 +6,8 @@ import { saveAudio } from "@/lib/audio-cache";
 import { loadReference } from "@/lib/clone-reference";
 import { queryKeys } from "@/lib/query/keys";
 import { updateGeneration, uploadAudio, type GenerationWithProject } from "@/lib/services/generations";
-import { createSpeech, SPEECH_MODEL, type VoiceReference } from "@/lib/services/openrouter";
+import { usePlan } from "@/hooks/use-plan";
+import { createSpeech, getGenerationCost, isPaidSpeech, speechModelFor, type VoiceReference } from "@/lib/services/openrouter";
 import { askForNotifications, notify } from "@/lib/notifications";
 import { logUsage } from "@/lib/services/usage";
 import { getVoices } from "@/lib/services/voices";
@@ -27,14 +28,17 @@ function joinMp3(parts: ArrayBuffer[]) {
   return joined.buffer;
 }
 
-// Records an approved script: Fish TTS (free model), cache the MP3 on the phone, upload it to Storage,
-// then mark the row DONE and log one TTS use. A failure marks the row FAILED and isn't counted.
+// Records an approved script: Fish TTS (the free route, or the paid one on Pro once PAID_SPEECH is on),
+// cache the MP3 on the phone, upload it to Storage, then mark the row DONE with its cost and log one TTS
+// use. A failure marks the row FAILED and isn't counted.
 // Runs on the phone, so the app has to stay open until it finishes.
 export function useGenerateAudio() {
   const { user } = useUser();
   const supabase = useSupabase();
   const queryClient = useQueryClient();
   const speed = useStudioStore((state) => state.speed);
+  const { pro } = usePlan();
+  const model = speechModelFor(pro);
 
   return useMutation({
     onMutate: () => void askForNotifications().catch(() => {}),
@@ -57,42 +61,54 @@ export function useGenerateAudio() {
       // One request in one voice: a library voice by its id, a clone by its recorded sample
       const speak = async (voiceId: string, text: string) => {
         const library = findLibraryVoice(voiceId);
-        if (library) return createSpeech({ input: text, voice: library.id, speed });
+        if (library) return createSpeech({ input: text, voice: library.id, speed, model });
         const reference = referenceFor(voiceId);
         if (!reference) throw new Error("That voice was deleted. Pick another one and record again.");
-        return createSpeech({ input: text, reference: await reference, speed });
+        return createSpeech({ input: text, reference: await reference, speed, model });
       };
 
-      const record = async () => {
+      // The MP3 and the OpenRouter id of every request it took (one, or one per dialogue line)
+      const record = async (): Promise<{ audio: ArrayBuffer; generationIds: (string | null)[] }> => {
         const turns = generation.turns;
+        const one = async (request: ReturnType<typeof createSpeech>) => {
+          const speech = await request;
+          return { audio: speech.audio, generationIds: [speech.generationId] };
+        };
         // The script's [tags] carry the emotion, so no clip-wide instructions are sent
-        if (!turns?.length) return speak(generation.voice, generation.script);
+        if (!turns?.length) return one(speak(generation.voice, generation.script));
 
         // Library voices only: the whole dialogue in one multi-speaker request
         if (turns.every((turn) => findLibraryVoice(turn.voice))) {
-          return createSpeech({ input: turns.map((turn) => ({ text: turn.text, voice: findLibraryVoice(turn.voice)!.id })), speed });
+          return one(
+            createSpeech({ input: turns.map((turn) => ({ text: turn.text, voice: findLibraryVoice(turn.voice)!.id })), speed, model }),
+          );
         }
         // Fish won't take a cloned voice in a multi-speaker request ("Reference audio cannot be combined
         // with multi-speaker input"), so each line is recorded on its own, in order, and the clips joined
         const parts = [];
         for (const turn of turns) parts.push(await speak(turn.voice, turn.text));
-        return { audio: joinMp3(parts.map((part) => part.audio)), generationId: parts[0].generationId, model: SPEECH_MODEL };
+        return { audio: joinMp3(parts.map((part) => part.audio)), generationIds: parts.map((part) => part.generationId) };
       };
 
       const speech = await record();
       await saveAudio(`generation-${generation.id}`, speech.audio);
       const path = await uploadAudio(supabase, user!.id, generation.id, speech.audio);
 
+      // The free route costs nothing; a paid recording adds up what each request cost
+      const costs = isPaidSpeech(model)
+        ? await Promise.all(speech.generationIds.map((id) => (id ? getGenerationCost(id) : null)))
+        : [];
+      const cost = costs.reduce<number>((total, part) => total + (part ?? 0), 0);
+
       await updateGeneration(supabase, generation.id, {
         status: "DONE",
-        model: speech.model,
-        generation_id: speech.generationId,
-        // The free model costs nothing
-        cost_usd: 0,
+        model,
+        generation_id: speech.generationIds[0],
+        cost_usd: cost,
         seconds: Math.round(speech.audio.byteLength / MP3_BYTES_PER_SECOND),
         audio_path: path,
       });
-      await logUsage(supabase, user!.id, { kind: "TTS", model: speech.model, cost_usd: 0 });
+      await logUsage(supabase, user!.id, { kind: "TTS", model, cost_usd: cost });
     },
     // Only if you've left the Recording screen
     onSuccess: (_result, generation) =>

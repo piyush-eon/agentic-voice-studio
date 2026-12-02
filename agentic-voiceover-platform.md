@@ -420,12 +420,13 @@ Everything we hit while building, in order, so the video can show the real fixes
 ### Subscriptions with Clerk Billing
 - **Dashboard setup:**
   1. Billing → Settings: turn on billing **for users**, with the Clerk development gateway (shared test Stripe, no Stripe account needed).
-  2. Subscription plans → Plans for Users: rename the default **Free** (`free_user`, $0) and add **Pro** (`pro`, $5/month, publicly available).
+  2. Subscription plans → Plans for Users: rename the default **Free** (`free_user`, $0) and add **Pro** (`pro`, $9.99/month, publicly available; was $5 until 2 Dec 2026).
   3. Add the features to each plan (labels on the pricing card).
   4. Native applications: turn on **Native to Web SSO**.
 - **Plan features (display only, the code never reads them):**
-  - Free: 10 voice-overs a day, Studio agent on free models, 3 library voices, 1 cloned voice, Dialogue mode.
-  - Pro: Frontier agent model, Premium voices, 50 voice-overs a day, All library voices, Dialogue mode, Unlimited cloned voices.
+  - Free: 10 voice-overs a month, Studio agent on free models, 3 American voices, 1 cloned voice, Dialogue mode.
+  - Pro: 300 voice-overs a month, 21 voices in 8 accents, Premium voice model, Unlimited cloned voices, Dialogue mode.
+  - (2 Dec 2026) Limits moved from a day (10 / 50) to a month (10 / 300) on both plans. "Premium voice model" is only true once `PAID_SPEECH` is on; no model is named, and script writing stays free on both plans.
 - **Decision: check the plan, not feature keys.** `usePlan()` uses `has({ plan: "pro" })` and returns the limits from `src/lib/plans.ts`. Feature keys only matter with several paid tiers.
 - **Checkout is web-only** (Clerk docs: no native checkout, no Apple/Google in-app purchase). So:
   - `src/app/upgrade.web.tsx` shows `<PricingTable />` from `@clerk/expo/web`. In manage mode (`?manage=1`) it shows `<UserProfile routing="hash" />` opened on `#/billing`, which is where Cancel, cards and invoices live; the PricingTable has no cancel button.
@@ -507,7 +508,7 @@ Everything we hit while building, in order, so the video can show the real fixes
   - **A clone in a dialogue:** Fish refuses it ("Reference audio cannot be combined with multi-speaker input", tested). So each line is recorded on its own, in order, and the MP3s are joined by appending the bytes. Fish's MP3s are bare 128 kbps mono frames with no header, so the joined file plays and decodes cleanly (checked with ffmpeg). This uses one request per line, out of the free 50 a day.
 
 ### Home: Recent and ideas (26 Nov 2026)
-- The **Last render** tile became a **Pro card** on Free (dark tile, "Timbr Pro · $5/mo", the Pro limits from `lib/plans.ts`, Upgrade to Pro opening the plans like Settings, celebrating mic-stand Timbo). Pro users get nothing there: Recent already has their recordings with ▶.
+- The **Last render** tile became a **Pro card** on Free (dark tile, "Go Pro · $9.99/mo", the Pro limits from `lib/plans.ts`, Upgrade to Pro opening the plans like Settings, celebrating mic-stand Timbo). Pro users get nothing there: Recent already has their recordings with ▶.
 - Home looked empty once nothing was a draft. **Drafts** became **Recent**: the last 4 projects (from the Library query, so it knows which have a recording), drafts first, each with a Draft tag, ▶ (opens the player) or Approved; swipe to delete; "See all" opens the Library.
 - A **Try one** section (3 ideas that opened Plan a voice-over filled in) was tried and removed; `new.tsx` still accepts `idea`, `format`, `length` and `speakers` params.
 
@@ -525,6 +526,24 @@ Everything we hit while building, in order, so the video can show the real fixes
 - Permission is asked the first time Timbo starts writing or a recording starts. Settings → Notifications shows On/Off; tapping asks, or opens the phone's Settings after a "no".
 - **Limit:** the work runs on the phone, so iOS pauses it a few seconds after leaving the app. The useful case is moving to another tab while Timbo writes (30–60s) or a recording runs.
 - Gotchas: Android needs a channel before the permission prompt appears; `Notifications.AndroidImportance` trips eslint's `import/namespace` (re-export), disabled on that line.
+
+### Pro: paid voice model (30 Nov 2026, switched off)
+- **Decision:** the paid model is for **recording only**. Script writing stays on the free models for both plans.
+- Pro records on `fish-audio/s2.1-pro` (paid Fish route: same voices, cloning and multi-speaker, no shared 50-a-day limit or busy pool), about $15 per million characters, so roughly $0.006 for a 30s script. Previews and a clone's first line stay free.
+- `SPEECH_MODELS` + `PAID_SPEECH = false` in `lib/services/openrouter.ts`; `speechModelFor(pro)` picks the route. Nothing calls the paid model until `PAID_SPEECH` is true.
+- The real cost is looked up after recording (`GET /api/v1/generation?id=…`, `total_cost`, retried while the stats appear) and saved in `generations.cost_usd` and `usage_events`. The player shows "Fish S2.1 Pro" for paid recordings.
+- Considered and not chosen for scripts: Claude Sonnet 5.5 / GPT 6.2 Sol / Gemini 4 Carbon ($2/$10 per M). Warning if revisited: one `web_fetch` adds ~550k prompt tokens, ~$1.10 a research turn on those.
+- **Model confirmed (2 Dec 2026):** S2.1 Pro stays Pro's model. Drama 3 was considered, but Piyush heard all 21 library voices on S2.1 Pro and every accent worked. Paid requests sent all at once can get a 402 `in_flight_budget_exhausted` (not low credit), so send them one at a time, which recording already does.
+- To do in Clerk: update the plan features and the $9.99 price (see the plan features list above).
+
+### Accents (2 Dec 2026)
+- **Decision:** accent belongs to the voice, not a per-request setting. Fish's accent comes from the voice itself, and asking a voice for another accent is unreliable. Clones always keep their own accent.
+- ElevenLabs was considered and dropped: on OpenRouter it takes text only (no cloning, no multi-speaker) and costs 3–5× Fish.
+- Each library voice has an `accent` (`ACCENTS` in `lib/voices.ts`). The first seven sound American. Pro adds a man and a woman for each of British (James, Sophia), Indian (Gautam, Nandini), Australian (Riley, Chloe), Irish (Eoin, Eimear), Scottish (Gordon, Eilidh), Nigerian (Chidi, Amara) and Singaporean (Wei Jie, Xin Yi): 21 library voices in all.
+- Fish's generic "A natural, professional <X> English voice…" voices don't carry the accent: Rohan and Priya (Indian) and the Nigerian and Singaporean pairs sounded wrong. Indian now uses Gautam and Nandini (Fish Official, "Indian-accented English…"). Nigerian and Singaporean use community voice-design voices whose descriptions ask for the accent (Chidi is "Adu", a Nigerian Igbo man picked by ear on the free route after the "Lagos" one sounded wrong; Amara is "Ngozi Okoro", a thick Igbo accent, picked by ear after "Mega Star" and four others sounded wrong; its creator's account has been deleted, so it's the likeliest to disappear; Fish Support's "Trey", "18-female-singapore"); voice design means AI-designed, not cloned. Risk: their authors could delete them, which would break those voices.
+- All are Fish Official voice-design voices (`api.fish.audio/model?author_id=…`, public, no key). No Chinese- or Spanish-accented English voices exist there; Fish has native Spanish and Chinese voices for scripts in those languages.
+- **Voices tab:** an accent chip row (All + accents) above the library list; rows read "Steady narrator · American male".
+- **Voice picker** (New voice-over and Record sheets): Pro sees an accent row and one accent's voices at a time; picking an accent picks its first voice unless a clone is selected. Free sees its three American voices with no row.
 
 ### Studio bugs and gotchas
 - **"Free requests used up" while cloning (26 Nov):** it was the real daily cap, 52 of 50 used, $0 spent (`GET /api/v1/key` shows `free_model_daily_requests`). The 429 for it has `X-RateLimit-Remaining: 0` and `limit_source: "openrouter_free_tier_daily"`, and resets at 00:00 UTC (`X-RateLimit-Reset`). The app now says so with the reset time and doesn't retry; a busy model still retries. Every free model shares the 50: an agent turn uses up to 5, a clone 1, a dialogue with a clone 1 per line.
@@ -559,7 +578,7 @@ Everything we hit while building, in order, so the video can show the real fixes
 - [x] TanStack Query + Zustand, Home and Settings with real data
 - [x] Upgrade to Pro and Manage subscription on iOS (Expo Go)
 - [ ] Test upgrade and manage on Android (likely needs a development build for Native to Web SSO)
-- [ ] Confirm the "Renews … · $5.00/mo" line on the Pro card (`clerk.billing.getSubscription` on React Native)
+- [ ] Confirm the "Renews … · $9.99/mo" line on the Pro card (`clerk.billing.getSubscription` on React Native)
 - [ ] Pick Pro models from the live catalog once credits arrive
 - [ ] Curate and test 6–10 Fish library voices (names in mockups are placeholders)
 - [ ] Rerun the agent test with the code guards, and check that 15s comes out at about 15s

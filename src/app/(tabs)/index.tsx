@@ -24,7 +24,7 @@ import { messageFor } from "@/lib/errors";
 import { findFormat } from "@/lib/formats";
 import { PLAN_LIMITS } from "@/lib/plans";
 import type { LibraryProject } from "@/lib/services/projects";
-import { LIBRARY_VOICES } from "@/lib/voices";
+import { ACCENTS } from "@/lib/voices";
 import { useStudioStore } from "@/store/studio-store";
 
 const tile = "gap-1.5 rounded-tile border border-line bg-card p-3.5";
@@ -151,12 +151,12 @@ export default function Home() {
 
         <View className="flex-row gap-2.5">
           <View className={`${tile} flex-1`}>
-            <Text className={label}>Today</Text>
+            <Text className={label}>This month</Text>
             <Text className="text-[32px] font-extrabold tracking-[-0.6px] text-ink">
               {usage.data?.left ?? "–"}
               <Text className="text-[15px] font-semibold text-muted"> left</Text>
             </Text>
-            <Text className={label}>of {usage.data?.limit ?? "–"} today</Text>
+            <Text className={label}>of {usage.data?.limit ?? "–"} voice-overs</Text>
             <View className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-line">
               <View
                 className="h-full bg-accent"
@@ -184,9 +184,9 @@ export default function Home() {
           <View className="flex-row items-center gap-3 overflow-hidden rounded-tile bg-ink py-2.5 pl-2 pr-3">
             <Timbo state="done" size={40} />
             <View className="flex-1">
-              <Text className="text-[15px] font-bold text-white">Go Pro · $5/mo</Text>
+              <Text className="text-[15px] font-bold text-white">Go Pro · $9.99/mo</Text>
               <Text className="text-xs text-white/75" numberOfLines={1}>
-                {PLAN_LIMITS.pro.dailyVoiceOvers} a day, all {LIBRARY_VOICES.length} voices, unlimited clones
+                {PLAN_LIMITS.pro.monthlyVoiceOvers} a month, {ACCENTS.length} accents, unlimited clones
               </Text>
             </View>
             <Pressable
