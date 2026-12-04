@@ -11,8 +11,6 @@ type SettingsRowProps = {
   title: string;
   value?: string;
   caption?: string;
-  // Rows that need the database or billing are shown but not tappable yet
-  soon?: boolean;
   onPress?: () => void;
   right?: ReactNode;
   last?: boolean;
@@ -27,11 +25,11 @@ export function SettingsGroup({ title, children }: { title?: string; children: R
   );
 }
 
-export function SettingsRow({ icon, title, value, caption, soon, onPress, right, last }: SettingsRowProps) {
+export function SettingsRow({ icon, title, value, caption, onPress, right, last }: SettingsRowProps) {
   return (
     <Pressable
       accessibilityRole={onPress ? "button" : undefined}
-      disabled={!onPress || soon}
+      disabled={!onPress}
       onPress={onPress}
       className={`min-h-[52px] flex-row items-center gap-3 px-3.5 py-2.5 active:bg-card-muted ${last ? "" : "border-b border-line"}`}
     >
@@ -48,15 +46,11 @@ export function SettingsRow({ icon, title, value, caption, soon, onPress, right,
         <Text className="text-base text-ink">{title}</Text>
         {caption && <Text className="text-[13px] text-muted">{caption}</Text>}
       </View>
-      {soon ? (
-        <Text className="overflow-hidden rounded-tag bg-card-muted px-2 py-[3px] text-xs font-bold text-muted">Soon</Text>
-      ) : (
-        (right ?? (
-          <Text className="text-[15px] text-muted">
-            {value}
-            {onPress ? "  ›" : ""}
-          </Text>
-        ))
+      {right ?? (
+        <Text className="text-[15px] text-muted">
+          {value}
+          {onPress ? "  ›" : ""}
+        </Text>
       )}
     </Pressable>
   );

@@ -51,10 +51,9 @@ export function useAgent(project: Project, saved: Message[]) {
         onProgress: setProgress,
         saveDraft: async (draft) => {
           const updated = await saveScript(supabase, project.id, draft);
-          // Show the new draft right away, and refresh the Library and Home's drafts
+          // Show the new draft right away, and refresh the Library and Home's Recent
           queryClient.setQueryData(queryKeys.project(user?.id, project.id), updated);
           queryClient.invalidateQueries({ queryKey: queryKeys.library(user?.id) });
-          queryClient.invalidateQueries({ queryKey: queryKeys.projects(user?.id), exact: true });
           return updated;
         },
       }),

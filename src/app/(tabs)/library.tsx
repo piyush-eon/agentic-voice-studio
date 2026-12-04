@@ -1,3 +1,4 @@
+import { format } from "date-fns";
 import { router, useFocusEffect } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { useCallback, useState } from "react";
@@ -12,30 +13,21 @@ import { Waveform } from "@/components/waveform";
 import colors from "@/constants/colors";
 import { useConfirmDeleteProject } from "@/hooks/mutations/use-library-mutations";
 import { useLibraryQuery } from "@/hooks/queries/use-projects-query";
+import { useClipFile } from "@/hooks/use-clip-file";
 import { useClipPlayer } from "@/hooks/use-clip-player";
 import { useVoiceInfo } from "@/hooks/use-voice-info";
 import { messageFor } from "@/lib/errors";
 import { findFormat, FORMATS } from "@/lib/formats";
 import type { Generation } from "@/lib/services/generations";
 import type { LibraryProject } from "@/lib/services/projects";
-import { useStudioStore } from "@/store/studio-store";
+import { clock } from "@/lib/time";
+import { openProject } from "@/store/studio-store";
 
 const label = "text-[13px] text-muted";
-
-// 58 → "0:58"
-function formatDuration(seconds: number | null) {
-  const whole = Math.round(seconds ?? 0);
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
-}
 
 // 36 bars of 3px with 2px gaps; the played part is drawn over it at the same width
 const WAVE_BARS = 36;
 const WAVE_WIDTH = WAVE_BARS * 5 - 2;
-
-// "2026-11-26T…" → "26 Nov"
-function shortDate(iso: string) {
-  return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
-}
 
 // The same waveform every time for a project, different between projects
 function seedFor(id: string) {
@@ -78,6 +70,7 @@ export default function Library() {
   const insets = useSafeAreaInsets();
   const library = useLibraryQuery();
   const clips = useClipPlayer();
+  const { fileFor } = useClipFile();
   const confirmDelete = useConfirmDeleteProject();
   const voiceInfo = useVoiceInfo();
   const [filter, setFilter] = useState<string>("ALL");
@@ -102,13 +95,8 @@ export default function Library() {
     setRefreshing(false);
   };
 
-  const openChat = (project: LibraryProject) => {
-    useStudioStore.getState().setProjectId(project.id);
-    router.navigate("/studio");
-  };
-
-  const play = (project: LibraryProject) =>
-    project.clip && clips.toggle(project.clip).catch((error) => Alert.alert("Couldn't play this voice-over", messageFor(error)));
+  const play = (clip: Generation) =>
+    clips.toggle(clip.id, () => fileFor(clip)).catch((error) => Alert.alert("Couldn't play this voice-over", messageFor(error)));
 
   const openPlayer = (clip: Generation) => router.push({ pathname: "/generation/[id]", params: { id: clip.id } });
 
@@ -150,7 +138,7 @@ export default function Library() {
           <>
             <View className="flex-row gap-2.5">
               <Stat value={String(recorded.length)} title="Recorded" />
-              <Stat value={formatDuration(totalSeconds)} title="Of audio" />
+              <Stat value={clock(totalSeconds)} title="Of audio" />
               <Stat value={String(draftCount)} title={draftCount === 1 ? "Draft" : "Drafts"} />
             </View>
 
@@ -165,7 +153,7 @@ export default function Library() {
 
             {shown.map((project) => {
               const clip = project.clip;
-              const meta = [findFormat(project.format).label, project.speakers === 2 ? "2 voices" : null, shortDate(project.updated_at)]
+              const meta = [findFormat(project.format).label, project.speakers === 2 ? "2 voices" : null, format(project.updated_at, "d MMM")]
                 .filter(Boolean)
                 .join(" · ");
 
@@ -185,14 +173,11 @@ export default function Library() {
                     >
                       <View className="flex-row items-center gap-3">
                         <View className="flex-row">
-                          {voiceIds.map((voiceId, index) => {
-                            const voice = voiceInfo(voiceId);
-                            return (
-                              <View key={voiceId} className={`rounded-full border-2 border-card ${index ? "-ml-3" : ""}`}>
-                                <VoiceAvatar name={voice.name} color={voice.color} image={voice.image} photoPath={voice.photoPath} size={40} />
-                              </View>
-                            );
-                          })}
+                          {voiceIds.map((voiceId, index) => (
+                            <View key={voiceId} className={`rounded-full border-2 border-card ${index ? "-ml-3" : ""}`}>
+                              <VoiceAvatar voice={voiceInfo(voiceId)} />
+                            </View>
+                          ))}
                         </View>
                         <View className="flex-1 gap-0.5">
                           <Text className="text-base font-bold text-ink" numberOfLines={1}>
@@ -205,7 +190,7 @@ export default function Library() {
                         <Pressable
                           accessibilityRole="button"
                           accessibilityLabel="Open chat"
-                          onPress={() => openChat(project)}
+                          onPress={() => openProject(project.id)}
                           hitSlop={8}
                           className="h-9 w-9 items-center justify-center rounded-full bg-accent-soft active:opacity-80"
                         >
@@ -217,7 +202,7 @@ export default function Library() {
                         <Pressable
                           accessibilityRole="button"
                           accessibilityLabel={playing ? "Pause the voice-over" : "Play the voice-over"}
-                          onPress={() => play(project)}
+                          onPress={() => play(clip)}
                           disabled={clips.loadingId === clip.id}
                           hitSlop={6}
                           className="h-10 w-10 items-center justify-center rounded-full bg-button active:opacity-80"
@@ -237,7 +222,7 @@ export default function Library() {
                         </View>
                         {/* Counts up while playing, otherwise the full length */}
                         <Text className="w-10 text-right text-[13px] font-semibold text-muted" style={{ fontVariant: ["tabular-nums"] }}>
-                          {formatDuration(progress > 0 ? progress * (clip.seconds ?? 0) : clip.seconds)}
+                          {clock(progress > 0 ? progress * (clip.seconds ?? 0) : (clip.seconds ?? 0))}
                         </Text>
                       </View>
 
@@ -255,7 +240,7 @@ export default function Library() {
                     accessibilityRole="button"
                     accessibilityLabel={project.title}
                     accessibilityHint="Opens the chat in Studio"
-                    onPress={() => openChat(project)}
+                    onPress={() => openProject(project.id)}
                     className="gap-2.5 rounded-tile border border-line bg-card p-3.5 active:opacity-80"
                   >
                     <View className="flex-row items-center gap-3">
@@ -287,7 +272,7 @@ export default function Library() {
 
                     <Pressable
                       accessibilityRole="button"
-                      onPress={() => openChat(project)}
+                      onPress={() => openProject(project.id)}
                       className="h-10 flex-row items-center justify-center gap-1.5 rounded-button bg-accent-soft active:opacity-80"
                     >
                       <SymbolView name={{ ios: "bubble.left.and.text.bubble.right", android: "forum" }} size={15} tintColor={colors.accent} />

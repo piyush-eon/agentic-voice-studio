@@ -4,18 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useSupabase } from "@/hooks/use-supabase";
 import { queryKeys } from "@/lib/query/keys";
 import { getMessages } from "@/lib/services/messages";
-import { getLibrary, getProject, getProjects } from "@/lib/services/projects";
-
-export function useProjectsQuery() {
-  const { user } = useUser();
-  const supabase = useSupabase();
-
-  return useQuery({
-    queryKey: queryKeys.projects(user?.id),
-    queryFn: () => getProjects(supabase, user!.id),
-    enabled: !!user,
-  });
-}
+import { getLibrary, getProject } from "@/lib/services/projects";
 
 export function useProjectQuery(projectId?: string) {
   const { user } = useUser();

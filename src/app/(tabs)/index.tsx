@@ -1,8 +1,9 @@
 import { useUser } from "@clerk/expo";
+import { format } from "date-fns";
 import { router } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Platform, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Avatar } from "@/components/avatar";
@@ -20,12 +21,12 @@ import { useBiometrics } from "@/hooks/use-biometrics";
 import { usePlan } from "@/hooks/use-plan";
 import { useUpgrade } from "@/hooks/use-upgrade";
 import { markAskedToEnable, wasAskedToEnable } from "@/lib/biometrics";
-import { messageFor } from "@/lib/errors";
 import { findFormat } from "@/lib/formats";
 import { PLAN_LIMITS } from "@/lib/plans";
 import type { LibraryProject } from "@/lib/services/projects";
+import { clock } from "@/lib/time";
 import { ACCENTS } from "@/lib/voices";
-import { useStudioStore } from "@/store/studio-store";
+import { openProject, useStudioStore } from "@/store/studio-store";
 
 const tile = "gap-1.5 rounded-tile border border-line bg-card p-3.5";
 const label = "text-[13px] text-muted";
@@ -44,24 +45,17 @@ function recentProjects(projects: LibraryProject[]) {
   return [...drafts, ...others].slice(0, 4);
 }
 
-// 58 → "0:58"
-function formatDuration(seconds: number) {
-  const whole = Math.round(seconds);
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
-}
-
 export default function Home() {
   const insets = useSafeAreaInsets();
   const { user } = useUser();
   const { status: biometrics } = useBiometrics();
-  const today = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" });
+  const today = format(new Date(), "EEEE d MMM");
 
   const projects = useLibraryQuery();
   const confirmDelete = useConfirmDeleteProject();
   const usage = useUsageQuery();
   const { pro } = usePlan();
   const upgrade = useUpgrade();
-  const [planBusy, setPlanBusy] = useState(false);
   const voices = useVoicesQuery();
   const startClone = useStartClone();
   const [refreshing, setRefreshing] = useState(false);
@@ -89,17 +83,6 @@ export default function Home() {
       router.push("/enable-biometrics");
     });
   }, [biometrics.state, userId]);
-
-  // Opens the plans page in a browser sheet, already signed in
-  const openPlans = async () => {
-    setPlanBusy(true);
-    try {
-      await upgrade();
-    } catch (error) {
-      Alert.alert("Couldn't open the plans", messageFor(error));
-    }
-    setPlanBusy(false);
-  };
 
   const refresh = async () => {
     setRefreshing(true);
@@ -196,11 +179,11 @@ export default function Home() {
             </View>
             <Pressable
               accessibilityRole="button"
-              onPress={openPlans}
-              disabled={planBusy}
+              onPress={() => upgrade.mutate()}
+              disabled={upgrade.isPending}
               className="h-9 min-w-[84px] items-center justify-center rounded-[10px] bg-white px-3 active:opacity-80"
             >
-              {planBusy ? <ActivityIndicator color={colors.ink} /> : <Text className="text-sm font-extrabold text-ink">Upgrade</Text>}
+              {upgrade.isPending ? <ActivityIndicator color={colors.ink} /> : <Text className="text-sm font-extrabold text-ink">Upgrade</Text>}
             </Pressable>
           </View>
         )}
@@ -222,14 +205,9 @@ export default function Home() {
                     accessibilityRole="button"
                     accessibilityHint={clip ? "Opens the player" : "Opens the chat in Studio"}
                     // A recording opens its player; a draft or an unrecorded script opens its chat
-                    onPress={() => {
-                      if (clip) {
-                        router.push({ pathname: "/generation/[id]", params: { id: clip.id } });
-                        return;
-                      }
-                      useStudioStore.getState().setProjectId(project.id);
-                      router.navigate("/studio");
-                    }}
+                    onPress={() =>
+                      clip ? router.push({ pathname: "/generation/[id]", params: { id: clip.id } }) : openProject(project.id)
+                    }
                     className={`${tile} flex-row items-center gap-3 active:opacity-80`}
                   >
                     <View className="flex-1 gap-0.5">
@@ -243,7 +221,7 @@ export default function Home() {
                             ? `v${project.revision} · waiting for approval`
                             : "No script yet"
                           : clip
-                            ? `Recorded · ${formatDuration(clip.seconds ?? 0)}`
+                            ? `Recorded · ${clock(clip.seconds ?? 0)}`
                             : "Approved"}
                       </Text>
                     </View>

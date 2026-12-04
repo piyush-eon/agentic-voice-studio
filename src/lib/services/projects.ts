@@ -35,17 +35,6 @@ export function titleFromBrief(brief: string) {
 
 // Services throw on error, so TanStack Query's isError, onError and retry all work
 
-export async function getProjects(supabase: SupabaseClient, userId: string) {
-  const { data, error } = await supabase
-    .from("projects")
-    .select("*")
-    .eq("user_id", userId)
-    .order("updated_at", { ascending: false });
-
-  if (error) throw error;
-  return data as Project[];
-}
-
 export async function getProject(supabase: SupabaseClient, projectId: string) {
   const { data, error } = await supabase.from("projects").select("*").eq("id", projectId).single();
 

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { startOfMonth } from "date-fns";
 
 import type { Speaker } from "@/lib/dialogue";
 
@@ -26,33 +27,14 @@ export type Generation = {
 
 export type GenerationWithProject = Generation & { projects: { title: string; format?: string } | null };
 
-// The newest finished voice-over, with its project's title for Home's "Last render" tile
-export async function getLatestGeneration(supabase: SupabaseClient, userId: string) {
-  const { data, error } = await supabase
-    .from("generations")
-    .select("*, projects(title, format)")
-    .eq("user_id", userId)
-    .eq("status", "DONE")
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (error) throw error;
-  return data as GenerationWithProject | null;
-}
-
 // Settings stats: finished voice-overs this month and their total length
 export async function getMonthStats(supabase: SupabaseClient, userId: string) {
-  const monthStart = new Date();
-  monthStart.setDate(1);
-  monthStart.setHours(0, 0, 0, 0);
-
   const { data, error } = await supabase
     .from("generations")
     .select("seconds")
     .eq("user_id", userId)
     .eq("status", "DONE")
-    .gte("created_at", monthStart.toISOString());
+    .gte("created_at", startOfMonth(new Date()).toISOString());
 
   if (error) throw error;
   return { voiceOvers: data.length, seconds: data.reduce((total, row) => total + (row.seconds ?? 0), 0) };

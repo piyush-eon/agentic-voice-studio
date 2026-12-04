@@ -2,31 +2,15 @@ import { Image } from "expo-image";
 import type { ReactNode } from "react";
 import { Text, View } from "react-native";
 
-import { useAudioUrlQuery } from "@/hooks/queries/use-generations-query";
+import { useVoicePhoto, type VoiceInfo } from "@/hooks/use-voice-info";
 
-// A voice's round avatar on its colour: a library voice's bundled illustration, a clone's photo if it has
-// one (a signed link to the private bucket), or else the first letter. `children` goes on top (a spinner,
-// a speaker icon).
-export function VoiceAvatar({
-  name,
-  color,
-  image,
-  photoPath,
-  size = 40,
-  children,
-}: {
-  name: string;
-  color: string;
-  image?: number | null;
-  photoPath?: string | null;
-  size?: number;
-  children?: ReactNode;
-}) {
-  const url = useAudioUrlQuery(image ? null : photoPath).data;
-  const photo = image ?? (url ? { uri: url } : null);
+// A voice's round avatar on its colour: its photo, or else the first letter. `children` goes on top
+// (a spinner, a speaker icon).
+export function VoiceAvatar({ voice, size = 40, children }: { voice: VoiceInfo; size?: number; children?: ReactNode }) {
+  const photo = useVoicePhoto(voice);
 
   return (
-    <View className="items-center justify-center overflow-hidden rounded-full" style={{ width: size, height: size, backgroundColor: color }}>
+    <View className="items-center justify-center overflow-hidden rounded-full" style={{ width: size, height: size, backgroundColor: voice.color }}>
       {photo && <Image source={photo} style={{ position: "absolute", width: size, height: size }} contentFit="cover" />}
       {children ? (
         // Darkens the photo so the icon stays readable
@@ -36,7 +20,7 @@ export function VoiceAvatar({
       ) : (
         !photo && (
           <Text className="font-extrabold text-white" style={{ fontSize: Math.round(size * 0.38) }}>
-            {name[0]}
+            {voice.name[0]}
           </Text>
         )
       )}

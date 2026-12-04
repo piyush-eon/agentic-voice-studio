@@ -34,7 +34,6 @@ import { estimateSeconds, wordBudget } from "@/lib/script-guards";
 import { AGENT_MODELS, modelLabel } from "@/lib/services/openrouter";
 import type { Message } from "@/lib/services/messages";
 import { titleFromBrief, type Project } from "@/lib/services/projects";
-import { DEFAULT_VOICE, LIBRARY_VOICES } from "@/lib/voices";
 import { useStudioStore } from "@/store/studio-store";
 
 const userBubble =
@@ -75,8 +74,8 @@ function ScriptText({ script }: { script: string }) {
 // A dialogue as one bubble per line, each speaker with the voice picked for them so far
 function DialogueLines({ project }: { project: Project }) {
   const voiceInfo = useVoiceInfo();
-  const host = useStudioStore((state) => state.voice) ?? DEFAULT_VOICE.id;
-  const guest = useStudioStore((state) => state.guestVoice) ?? LIBRARY_VOICES[1].id;
+  const host = useStudioStore((state) => state.voice);
+  const guest = useStudioStore((state) => state.guestVoice);
   const turns = project.turns ?? parseDialogue(project.script);
 
   return (
@@ -85,7 +84,7 @@ function DialogueLines({ project }: { project: Project }) {
         const voice = voiceInfo(turn.speaker === "Host" ? host : guest);
         return (
           <View key={index} className="flex-row items-start gap-2.5">
-            <VoiceAvatar name={voice.name} color={voice.color} image={voice.image} photoPath={voice.photoPath} size={30} />
+            <VoiceAvatar voice={voice} size={30} />
             <View className="flex-1 gap-0.5 rounded-2xl bg-card-muted px-3 py-2">
               <Text className="text-[13px] text-muted">
                 {turn.speaker} · {voice.name}
@@ -389,7 +388,7 @@ function StudioSession({ project, messages }: { project: Project; messages: Mess
                 <Text className="text-[13px] text-muted">{busy ? "We tried 3 times." : messageFor(agent.error)}</Text>
               </View>
             </View>
-            {!!project.script && <Text className="text-[13px] text-muted">Your draft is safe. Retries don&apos;t count toward today&apos;s limit.</Text>}
+            {!!project.script && <Text className="text-[13px] text-muted">Your draft is safe. Retrying doesn&apos;t use up a voice-over.</Text>}
             <View className="flex-row gap-2">
               <Pressable
                 accessibilityRole="button"

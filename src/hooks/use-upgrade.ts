@@ -1,11 +1,12 @@
 import { useAuth, useUser } from "@clerk/expo";
 import { isSessionTransferError, openInBrowser, prepareSessionTransfer } from "@clerk/expo/native-to-web";
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Constants from "expo-constants";
 import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
-import { AppState, Platform } from "react-native";
+import { Alert, AppState, Platform } from "react-native";
 
+import { messageFor } from "@/lib/errors";
 import { queryKeys } from "@/lib/query/keys";
 
 // Clerk's checkout only runs on the web, so upgrading opens the web build of src/app/upgrade.web.tsx.
@@ -28,13 +29,15 @@ function nextTimeAppIsActive() {
   });
 }
 
+// A mutation, so buttons get isPending for their spinner; a failure shows an alert by itself.
+// upgrade.mutate() opens the plans; upgrade.mutate({ manage: true }) opens Clerk's Billing page to
+// cancel or change Pro.
 export function useUpgrade() {
   const { getToken } = useAuth();
   const { user } = useUser();
   const queryClient = useQueryClient();
 
-  // manage: true opens Clerk's Billing page to cancel or change Pro, instead of the plans
-  return async ({ manage = false } = {}) => {
+  const open = async (manage: boolean) => {
     const page = upgradePageUrl();
     if (!page) throw new Error("Couldn't find the upgrade page. Start the app with npx expo start.");
 
@@ -66,4 +69,9 @@ export function useUpgrade() {
     await user?.reload();
     await queryClient.invalidateQueries({ queryKey: queryKeys.subscription(user?.id) });
   };
+
+  return useMutation({
+    mutationFn: (options: { manage?: boolean } | void) => open(!!(options && options.manage)),
+    onError: (error) => Alert.alert("Couldn't open the plans", messageFor(error)),
+  });
 }

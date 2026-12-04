@@ -1,3 +1,4 @@
+import { format } from "date-fns";
 import { Image } from "expo-image";
 import { SymbolView } from "expo-symbols";
 import { useState } from "react";
@@ -9,35 +10,28 @@ import { VoiceAvatar } from "@/components/voice-avatar";
 import { Waveform } from "@/components/waveform";
 import colors from "@/constants/colors";
 import { useConfirmDeleteVoice, useRenameVoice, useStartClone } from "@/hooks/mutations/use-voice-mutations";
-import { useAudioUrlQuery } from "@/hooks/queries/use-generations-query";
 import { useVoicesQuery } from "@/hooks/queries/use-voices-query";
 import { usePlan } from "@/hooks/use-plan";
 import { useUpgrade } from "@/hooks/use-upgrade";
-import { useVoiceInfo } from "@/hooks/use-voice-info";
+import { useVoiceInfo, useVoicePhoto, type VoiceInfo } from "@/hooks/use-voice-info";
 import { useVoicePreview } from "@/hooks/use-voice-preview";
 import { messageFor } from "@/lib/errors";
 import type { Voice } from "@/lib/services/voices";
-import { ACCENTS, DEFAULT_VOICE, findLibraryVoice, LIBRARY_VOICES, type Accent, type LibraryVoice } from "@/lib/voices";
+import { ACCENTS, findLibraryVoice, LIBRARY_VOICES, type Accent, type LibraryVoice } from "@/lib/voices";
 import { useStudioStore } from "@/store/studio-store";
 
 const label = "text-[13px] text-muted";
 const listCard = "mx-4 overflow-hidden rounded-card border border-line bg-card";
 
-// "2026-11-26T…" → "26 Nov"
-function shortDate(iso: string) {
-  return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
-}
-
 // Fills a big voice card with its picture (a library voice's avatar or a clone's photo), fading into the
 // card's colour at the bottom so the name stays readable. Nothing for a clone without a photo.
-function CardPicture({ image, photoPath, color }: { image?: number | null; photoPath?: string | null; color: string }) {
-  const url = useAudioUrlQuery(image ? null : photoPath).data;
-  const source = image ?? (url ? { uri: url } : null);
+function CardPicture({ voice }: { voice: VoiceInfo }) {
+  const source = useVoicePhoto(voice);
   if (!source) return null;
   return (
     <>
       <Image source={source} style={StyleSheet.absoluteFill} contentFit="cover" />
-      <View className="absolute inset-x-0 bottom-0 h-24" style={{ backgroundImage: `linear-gradient(to bottom, ${color}00, ${color})` }} />
+      <View className="absolute inset-x-0 bottom-0 h-24" style={{ backgroundImage: `linear-gradient(to bottom, ${voice.color}00, ${voice.color})` }} />
     </>
   );
 }
@@ -79,7 +73,7 @@ export default function Voices() {
   const rename = useRenameVoice();
   const preview = useVoicePreview();
   const voiceInfo = useVoiceInfo();
-  const selected = useStudioStore((state) => state.voice) ?? DEFAULT_VOICE.id;
+  const selected = useStudioStore((state) => state.voice);
   const setVoice = useStudioStore((state) => state.setVoice);
   // null shows every accent
   const [accent, setAccent] = useState<Accent | null>(null);
@@ -89,7 +83,7 @@ export default function Voices() {
   // A clone and a library voice stay selected side by side, each shown on top; the one picked last
   // records. Until you clone, the invite card takes the clone's place.
   const lastClone = useStudioStore((state) => state.clone);
-  const library = useStudioStore((state) => state.library) ?? DEFAULT_VOICE.id;
+  const library = useStudioStore((state) => state.library);
   const shownClone = clones.find((voice) => voice.id === lastClone) ?? clones[0];
   const topCards = [shownClone?.id, library].filter((id): id is string => !!id);
   const tagFor = (voiceId: string) => (voiceId === selected ? "Selected" : findLibraryVoice(voiceId) ? "Library" : "Cloned");
@@ -111,7 +105,7 @@ export default function Voices() {
     // Free plans get the first three; the rest open the plans, signed in
     Alert.alert("A Pro voice", `${voice.name} and every other library voice, in ${ACCENTS.length} accents, come with Pro.`, [
       { text: "Not now", style: "cancel" },
-      { text: "See Pro", onPress: () => upgrade().catch((error) => Alert.alert("Couldn't open the plans", messageFor(error))) },
+      { text: "See Pro", onPress: () => upgrade.mutate() },
     ]);
   };
 
@@ -180,7 +174,7 @@ export default function Voices() {
             const voice = voiceInfo(voiceId);
             return (
               <View key={voiceId} className="w-[168px] overflow-hidden rounded-tile" style={{ minHeight: 196, backgroundColor: voice.color }}>
-                <CardPicture image={voice.image} photoPath={voice.photoPath} color={voice.color} />
+                <CardPicture voice={voice} />
                 <View className="flex-1 justify-between gap-2 p-3.5">
                   <View className="flex-row items-start justify-between">
                     <Text className="overflow-hidden rounded-tag bg-black/25 px-2 py-[3px] text-xs font-bold text-white">
@@ -221,7 +215,7 @@ export default function Voices() {
               onPress={() => setVoice(clone.id)}
               className={`flex-row items-center gap-3 px-3.5 py-3 active:bg-card-muted ${index ? "border-t border-line" : ""}`}
             >
-              <VoiceAvatar name={clone.name} color={clone.color ?? colors.button} photoPath={clone.photo_path} />
+              <VoiceAvatar voice={voiceInfo(clone.id)} />
               <View className="flex-1 gap-0.5">
                 <View className="flex-row items-center gap-2">
                   <Text className="shrink text-base font-bold text-ink" numberOfLines={1}>
@@ -231,7 +225,7 @@ export default function Voices() {
                     <SymbolView name={{ ios: "checkmark.circle.fill", android: "check_circle" }} size={16} tintColor={colors.accent} />
                   )}
                 </View>
-                <Text className={label}>Cloned · {shortDate(clone.created_at)}</Text>
+                <Text className={label}>Cloned · {format(clone.created_at, "d MMM")}</Text>
               </View>
               <PlayButton
                 playing={preview.playingId === clone.id}
@@ -282,7 +276,7 @@ export default function Voices() {
             >
               {/* Pro voices are dimmed on Free; they still play and still open the plans when tapped */}
               <View className={locked(voice) ? "opacity-50" : undefined}>
-                <VoiceAvatar name={voice.name} color={voice.color} image={voice.photo} />
+                <VoiceAvatar voice={voiceInfo(voice.id)} />
               </View>
               <View className={`flex-1 gap-0.5 ${locked(voice) ? "opacity-50" : ""}`}>
                 <View className="flex-row items-center gap-2">

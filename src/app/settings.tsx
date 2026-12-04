@@ -1,10 +1,10 @@
 import { useClerk, useUser } from "@clerk/expo";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { format } from "date-fns";
 import Constants from "expo-constants";
 import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { useState } from "react";
 import {
   ActionSheetIOS,
   ActivityIndicator,
@@ -35,7 +35,6 @@ import { isCanceled } from "@/lib/biometrics";
 import { messageFor } from "@/lib/errors";
 import { askForNotifications, notificationsEnabled } from "@/lib/notifications";
 
-// Voice defaults, appearance and notifications are mock UI for now.
 const SUPPORT_EMAIL = "support@example.com";
 
 // 45 → "45s", 1080 → "18m"
@@ -58,26 +57,20 @@ export default function Settings() {
   // Pro only: when it renews and what this month's AI calls cost
   const { data: subscription } = useSubscriptionQuery({ enabled: pro });
   const cost = useCostThisMonthQuery({ enabled: pro });
-  const [planBusy, setPlanBusy] = useState(false);
   // Read again whenever the app comes back to the front, e.g. after the phone's Settings app
   const notifications = useQuery({ queryKey: ["notifications"], queryFn: notificationsEnabled });
-  const [photoBusy, setPhotoBusy] = useState(false);
-  const [biometricsBusy, setBiometricsBusy] = useState(false);
 
   const email = user?.primaryEmailAddress?.emailAddress ?? "";
   const fullName = user?.fullName || email.split("@")[0];
 
-  const savePhoto = async (change: () => Promise<unknown>) => {
-    setPhotoBusy(true);
-    try {
+  const savePhoto = useMutation({
+    mutationFn: async (change: () => Promise<unknown>) => {
       await change();
       // Pull the new imageUrl so every avatar in the app updates
       await user?.reload();
-    } catch (error) {
-      Alert.alert("Couldn't update your photo", messageFor(error));
-    }
-    setPhotoBusy(false);
-  };
+    },
+    onError: (error) => Alert.alert("Couldn't update your photo", messageFor(error)),
+  });
 
   const pickPhoto = async (source: "library" | "camera") => {
     if (source === "camera") {
@@ -101,10 +94,10 @@ export default function Settings() {
     const base64 = result.assets?.[0]?.base64;
     if (result.canceled || !base64 || !user) return;
     // Clerk takes the image as a base64 data URI; the picker always returns JPEG data
-    await savePhoto(() => user.setProfileImage({ file: `data:image/jpeg;base64,${base64}` }));
+    savePhoto.mutate(() => user.setProfileImage({ file: `data:image/jpeg;base64,${base64}` }));
   };
 
-  const removePhoto = () => savePhoto(() => user!.setProfileImage({ file: null }));
+  const removePhoto = () => savePhoto.mutate(() => user!.setProfileImage({ file: null }));
 
   const changePhoto = () => {
     const hasImage = user?.hasImage ?? false;
@@ -133,17 +126,13 @@ export default function Settings() {
     }
   };
 
-  const toggleBiometrics = async (on: boolean) => {
-    setBiometricsBusy(true);
-    try {
-      if (on) await biometrics.turnOn();
-      else await biometrics.turnOff();
-    } catch (error) {
+  const toggleBiometrics = useMutation({
+    mutationFn: (on: boolean) => (on ? biometrics.turnOn() : biometrics.turnOff()),
+    onError: (error, on) => {
       if (!isCanceled(error)) Alert.alert(`Couldn't turn ${on ? "on" : "off"} ${biometrics.label}`, messageFor(error));
-      await biometrics.refresh();
-    }
-    setBiometricsBusy(false);
-  };
+      return biometrics.refresh();
+    },
+  });
 
   const deleteAccount = async () => {
     try {
@@ -183,7 +172,7 @@ export default function Settings() {
   const nextPayment = subscription?.nextPayment;
   const proDetails = [
     nextPayment &&
-      `Renews ${nextPayment.date.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} · ${nextPayment.amount.currencySymbol}${nextPayment.amount.amountFormatted}/mo`,
+      `Renews ${format(nextPayment.date, "d MMM")} · ${nextPayment.amount.currencySymbol}${nextPayment.amount.amountFormatted}/mo`,
     cost.data !== undefined && `AI cost this month $${cost.data.toFixed(2)}`,
   ].filter((line): line is string => !!line);
 
@@ -193,22 +182,11 @@ export default function Settings() {
     { value: voices.data ? String(voices.data.length) : "–", label: voices.data?.length === 1 ? "clone" : "clones" },
   ];
 
-  // Upgrade and Manage both open Clerk's pricing page in a browser sheet
   // Off: ask (only possible once); after a "no", or to turn them off, the phone's Settings app decides
   const toggleNotifications = async () => {
     const enabled = !notifications.data && (await askForNotifications());
     if (!enabled) Linking.openSettings();
     notifications.refetch();
-  };
-
-  const openPlan = async () => {
-    setPlanBusy(true);
-    try {
-      await upgrade({ manage: pro });
-    } catch (error) {
-      Alert.alert("Couldn't open the plans", messageFor(error));
-    }
-    setPlanBusy(false);
   };
 
   const emailSupport = async () => {
@@ -239,11 +217,11 @@ export default function Settings() {
             accessibilityRole="button"
             accessibilityLabel="Change profile photo"
             onPress={changePhoto}
-            disabled={photoBusy}
+            disabled={savePhoto.isPending}
             className="mb-2 active:opacity-80"
           >
             <Avatar name={fullName} imageUrl={user?.hasImage ? user.imageUrl : null} size={88} />
-            {photoBusy && (
+            {savePhoto.isPending && (
               <View className="absolute inset-0 items-center justify-center rounded-full bg-black/40">
                 <ActivityIndicator color={colors["on-button"]} />
               </View>
@@ -273,7 +251,7 @@ export default function Settings() {
           ))}
         </View>
 
-        <PlanCard pro={pro} usage={usage.data} details={proDetails} busy={planBusy} onAction={openPlan} />
+        <PlanCard pro={pro} usage={usage.data} details={proDetails} busy={upgrade.isPending} onAction={() => upgrade.mutate({ manage: pro })} />
 
         <SettingsGroup title="Security">
           <SettingsRow
@@ -282,12 +260,12 @@ export default function Settings() {
             caption={status.state === "unavailable" ? status.message : undefined}
             last
             right={
-              status.state === "loading" || biometricsBusy ? (
+              status.state === "loading" || toggleBiometrics.isPending ? (
                 <ActivityIndicator />
               ) : (
                 <Switch
                   value={status.state === "on"}
-                  onValueChange={toggleBiometrics}
+                  onValueChange={toggleBiometrics.mutate}
                   disabled={status.state === "unavailable"}
                   trackColor={{ true: colors.button }}
                   accessibilityLabel={`Sign in with ${biometrics.label}`}
@@ -298,7 +276,6 @@ export default function Settings() {
         </SettingsGroup>
 
         <SettingsGroup title="App">
-          <SettingsRow icon={{ ios: "moon.fill", android: "dark_mode" }} title="Appearance" value="Light" soon />
           <SettingsRow
             icon={{ ios: "bell.fill", android: "notifications" }}
             title="Notifications"

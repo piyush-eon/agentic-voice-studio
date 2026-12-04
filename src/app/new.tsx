@@ -14,18 +14,17 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Chip } from "@/components/chip";
-import { VoicePicker } from "@/components/voice-picker";
 import { Timbo } from "@/components/timbo";
 import colors from "@/constants/colors";
 import { useCreateProject } from "@/hooks/mutations/use-project-mutations";
 import { messageFor } from "@/lib/errors";
 import { findFormat, FORMATS, type ProjectFormat } from "@/lib/formats";
 import { titleFromBrief } from "@/lib/services/projects";
-import { LIBRARY_VOICES } from "@/lib/voices";
-import { useStudioStore } from "@/store/studio-store";
+import { openProject } from "@/store/studio-store";
 
 const LENGTHS = ["15s", "30s", "60s"] as const;
-// Separate from the format: any format can be one narrator or a Host and Guest conversation
+// Separate from the format: any format can be one narrator or a Host and Guest conversation.
+// The voices themselves are picked on the Record sheet.
 const SPEAKERS = [
   { value: 1, label: "One voice" },
   { value: 2, label: "Two voices" },
@@ -45,8 +44,6 @@ export default function NewVoiceOver() {
   const [format, setFormat] = useState<ProjectFormat>(findFormat(params.format ?? "SHORT").value);
   const [length, setLength] = useState<(typeof LENGTHS)[number]>(LENGTHS.find((item) => item === params.length) ?? "30s");
   const [speakers, setSpeakers] = useState<1 | 2>(params.speakers === "2" ? 2 : 1);
-  const guestVoice = useStudioStore((state) => state.guestVoice) ?? LIBRARY_VOICES[1].id;
-  const setGuestVoice = useStudioStore((state) => state.setGuestVoice);
   const createProject = useCreateProject();
 
   const start = () => {
@@ -64,12 +61,11 @@ export default function NewVoiceOver() {
         speakers,
       },
       {
-        // Closes this modal and opens the Studio tab, where the agent starts writing straight away
+        // Close this sheet first, then open the Studio tab (where the agent starts writing straight away),
+        // so Studio isn't stacked on top as another sheet
         onSuccess: (project) => {
-          // Close this sheet first, then switch to the Studio tab, so Studio isn't stacked on top as another sheet
-          useStudioStore.getState().setProjectId(project.id);
           router.dismiss();
-          router.navigate("/studio");
+          openProject(project.id);
         },
         onError: (error) => Alert.alert("Couldn't start the voice-over", messageFor(error)),
       },
@@ -137,24 +133,6 @@ export default function NewVoiceOver() {
             ))}
           </View>
         </View>
-
-        {speakers === 2 ? (
-          <>
-            <View className="gap-2">
-              <Text className={label}>Host</Text>
-              <VoicePicker />
-            </View>
-            <View className="gap-2">
-              <Text className={label}>Guest</Text>
-              <VoicePicker value={guestVoice} onChange={setGuestVoice} />
-            </View>
-          </>
-        ) : (
-          <View className="gap-2">
-            <Text className={label}>Voice</Text>
-            <VoicePicker />
-          </View>
-        )}
 
         <View className="gap-2">
           <Text className={label}>Or try one</Text>

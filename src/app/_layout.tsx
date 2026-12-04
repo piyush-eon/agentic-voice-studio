@@ -16,6 +16,9 @@ import "@/global.css";
 // The splash shows for at least this long, so it doesn't just flash when the session loads quickly
 const MIN_SPLASH_MS = 800;
 
+// Native sheets sized to their content
+const sheet = { presentation: "formSheet", sheetAllowedDetents: "fitToContents", sheetGrabberVisible: true } as const;
+
 // Keep the splash (the "timbr" wordmark) up until Clerk has read the saved session, then fade it out
 SplashScreen.preventAutoHideAsync().catch(() => {});
 SplashScreen.setOptions({ duration: 300, fade: true });
@@ -75,19 +78,9 @@ function RootNavigator() {
         <Stack.Screen name="settings" options={{ presentation: "modal" }} />
         <Stack.Screen name="generation/[id]" options={{ presentation: "modal" }} />
         <Stack.Screen name="clone" options={{ presentation: "modal" }} />
-        <Stack.Screen
-          name="record"
-          options={{ presentation: "formSheet", sheetAllowedDetents: "fitToContents", sheetGrabberVisible: true }}
-        />
-        {/* Native sheets sized to their content */}
-        <Stack.Screen
-          name="edit-profile"
-          options={{ presentation: "formSheet", sheetAllowedDetents: "fitToContents", sheetGrabberVisible: true }}
-        />
-        <Stack.Screen
-          name="enable-biometrics"
-          options={{ presentation: "formSheet", sheetAllowedDetents: "fitToContents", sheetGrabberVisible: true }}
-        />
+        <Stack.Screen name="record" options={sheet} />
+        <Stack.Screen name="edit-profile" options={sheet} />
+        <Stack.Screen name="enable-biometrics" options={sheet} />
       </Stack.Protected>
 
       <Stack.Protected guard={!isSignedIn}>

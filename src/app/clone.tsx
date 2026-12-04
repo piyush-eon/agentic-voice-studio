@@ -22,12 +22,14 @@ import { Timbo } from "@/components/timbo";
 import { Waveform } from "@/components/waveform";
 import colors from "@/constants/colors";
 import { useCreateVoice } from "@/hooks/mutations/use-voice-mutations";
+import { playOrPause } from "@/hooks/use-clip-player";
 import { useSupabase } from "@/hooks/use-supabase";
 import { saveAudio } from "@/lib/audio-cache";
 import { messageFor } from "@/lib/errors";
 import { createSpeech } from "@/lib/services/openrouter";
 import { logUsage } from "@/lib/services/usage";
 import { SAMPLE_TYPES } from "@/lib/services/voices";
+import { clock } from "@/lib/time";
 
 // What you read aloud while recording, about 25 seconds at a normal pace
 const LINES = [
@@ -53,11 +55,8 @@ const PREVIEW_LINE = "[excited] Hey, it's me, inside Timbr. Write the script, an
 
 type Sample = { uri: string; extension: string };
 
-// 12.4 → "0:12"
-function formatTime(seconds: number) {
-  const whole = Math.floor(seconds);
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
-}
+// Recording mode sends playback to the earpiece on iPhone, so switch back once recording stops
+const playbackMode = () => setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
 
 function Header({ step }: { step: 1 | 2 }) {
   const insets = useSafeAreaInsets();
@@ -81,7 +80,7 @@ function RecordStep({ onSample }: { onSample: (sample: Sample) => void }) {
     { ...RecordingPresets.HIGH_QUALITY, numberOfChannels: 1, isMeteringEnabled: true },
     (status) => {
       if (!status.isFinished || stopping.current) return;
-      setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {});
+      playbackMode().catch(() => {});
       if (status.url) onSample({ uri: status.url, extension: "m4a" });
     },
   );
@@ -115,8 +114,7 @@ function RecordStep({ onSample }: { onSample: (sample: Sample) => void }) {
     const length = seconds;
     stopping.current = true;
     await recorder.stop();
-    // Recording mode sends playback to the earpiece on iPhone, so switch back for the preview
-    await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
+    await playbackMode();
     setRecorded(length);
     if (length < MIN_SECONDS) {
       Alert.alert("A little longer", `Keep reading for at least ${MIN_SECONDS} seconds, so Timbo has enough of your voice.`);
@@ -126,7 +124,7 @@ function RecordStep({ onSample }: { onSample: (sample: Sample) => void }) {
   };
 
   // Leaving mid-recording turns recording mode off again
-  useEffect(() => () => void setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {}), []);
+  useEffect(() => () => void playbackMode().catch(() => {}), []);
 
   const upload = async () => {
     try {
@@ -194,7 +192,7 @@ function RecordStep({ onSample }: { onSample: (sample: Sample) => void }) {
       </View>
 
       <Text className="text-center text-[32px] font-extrabold text-ink" style={{ fontVariant: ["tabular-nums"] }}>
-        {formatTime(recording ? seconds : recorded)}
+        {clock(Math.floor(recording ? seconds : recorded))}
       </Text>
       <View className="items-center">
         <Waveform bars={50} height={40} seed={41} barWidth={3} color={recording ? colors.danger : colors.line} />
@@ -266,12 +264,6 @@ function ReviewStep({ sample, onRetake }: { sample: Sample; onRetake: () => void
     mutate();
   }, [mutate]);
 
-  const toggle = async () => {
-    if (status.playing) return player.pause();
-    if (status.didJustFinish || status.currentTime >= status.duration - 0.2) await player.seekTo(0);
-    player.play();
-  };
-
   // A cloned voice that isn't saved yet: Cancel or swiping the sheet down asks before throwing it away
   const disablePrevention = usePreventRemove(clone.isSuccess, ({ repeat }) =>
     Alert.alert("Discard this voice?", "It isn't saved yet. Cloning it again uses another free request.", [
@@ -313,96 +305,93 @@ function ReviewStep({ sample, onRetake }: { sample: Sample; onRetake: () => void
         </View>
 
         {clone.isSuccess && (
-          <View className="flex-row items-center gap-3 rounded-card border border-line bg-card p-3">
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={status.playing ? "Pause" : "Play your cloned voice"}
-              onPress={toggle}
-              className="h-11 w-11 items-center justify-center rounded-full bg-button active:opacity-80"
-            >
-              <SymbolView
-                name={status.playing ? { ios: "pause.fill", android: "pause" } : { ios: "play.fill", android: "play_arrow" }}
-                size={17}
-                tintColor={colors["on-button"]}
-              />
-            </Pressable>
-            <View className="flex-1">
-              <Waveform stretch bars={36} height={30} seed={17} />
-            </View>
-          </View>
-        )}
-
-        {clone.isSuccess && (
-          <View className="gap-1.5">
-            <Text className="text-[13px] text-muted">Name</Text>
-            <TextInput
-              value={name}
-              onChangeText={setName}
-              maxLength={30}
-              returnKeyType="done"
-              className="h-[50px] rounded-button border border-line bg-card px-4 text-base text-ink"
-            />
-          </View>
-        )}
-
-        {clone.isSuccess && (
-          <View className="gap-1.5">
-            <Text className="text-[13px] text-muted">Photo (optional)</Text>
-            <View className="flex-row items-center gap-3">
+          <>
+            <View className="flex-row items-center gap-3 rounded-card border border-line bg-card p-3">
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={photo ? "Change photo" : "Add a photo"}
-                onPress={pickPhoto}
-                className="h-14 w-14 items-center justify-center overflow-hidden rounded-full border border-dashed border-line bg-card active:opacity-80"
+                accessibilityLabel={status.playing ? "Pause" : "Play your cloned voice"}
+                onPress={() => playOrPause(player, status)}
+                className="h-11 w-11 items-center justify-center rounded-full bg-button active:opacity-80"
               >
-                {photo ? (
-                  <Image source={{ uri: photo }} style={{ width: 56, height: 56 }} contentFit="cover" />
-                ) : (
-                  <SymbolView name={{ ios: "camera.fill", android: "photo_camera" }} size={20} tintColor={colors.muted} />
-                )}
+                <SymbolView
+                  name={status.playing ? { ios: "pause.fill", android: "pause" } : { ios: "play.fill", android: "play_arrow" }}
+                  size={17}
+                  tintColor={colors["on-button"]}
+                />
               </Pressable>
-              <Pressable accessibilityRole="button" onPress={pickPhoto} hitSlop={6}>
-                <Text className="text-[15px] font-bold text-accent">{photo ? "Change photo" : "Add a photo"}</Text>
-              </Pressable>
-              {photo && (
-                <Pressable accessibilityRole="button" onPress={() => setPhoto(null)} hitSlop={6}>
-                  <Text className="text-[15px] font-semibold text-muted">Remove</Text>
-                </Pressable>
-              )}
+              <View className="flex-1">
+                <Waveform stretch bars={36} height={30} seed={17} />
+              </View>
             </View>
-          </View>
-        )}
 
+            <View className="gap-1.5">
+              <Text className="text-[13px] text-muted">Name</Text>
+              <TextInput
+                value={name}
+                onChangeText={setName}
+                maxLength={30}
+                returnKeyType="done"
+                className="h-[50px] rounded-button border border-line bg-card px-4 text-base text-ink"
+              />
+            </View>
+
+            <View className="gap-1.5">
+              <Text className="text-[13px] text-muted">Photo (optional)</Text>
+              <View className="flex-row items-center gap-3">
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={photo ? "Change photo" : "Add a photo"}
+                  onPress={pickPhoto}
+                  className="h-14 w-14 items-center justify-center overflow-hidden rounded-full border border-dashed border-line bg-card active:opacity-80"
+                >
+                  {photo ? (
+                    <Image source={{ uri: photo }} style={{ width: 56, height: 56 }} contentFit="cover" />
+                  ) : (
+                    <SymbolView name={{ ios: "camera.fill", android: "photo_camera" }} size={20} tintColor={colors.muted} />
+                  )}
+                </Pressable>
+                <Pressable accessibilityRole="button" onPress={pickPhoto} hitSlop={6}>
+                  <Text className="text-[15px] font-bold text-accent">{photo ? "Change photo" : "Add a photo"}</Text>
+                </Pressable>
+                {photo && (
+                  <Pressable accessibilityRole="button" onPress={() => setPhoto(null)} hitSlop={6}>
+                    <Text className="text-[15px] font-semibold text-muted">Remove</Text>
+                  </Pressable>
+                )}
+              </View>
+            </View>
+          </>
+        )}
       </ScrollView>
 
-        <View className="flex-row gap-2 px-[26px] pt-2">
+      <View className="flex-row gap-2 px-[26px] pt-2">
+        <Pressable
+          accessibilityRole="button"
+          onPress={onRetake}
+          disabled={save.isPending}
+          className="h-[52px] flex-1 items-center justify-center rounded-button border border-line active:opacity-80"
+        >
+          <Text className="text-base font-bold text-ink">Record again</Text>
+        </Pressable>
+        {clone.isError ? (
           <Pressable
             accessibilityRole="button"
-            onPress={onRetake}
-            disabled={save.isPending}
-            className="h-[52px] flex-1 items-center justify-center rounded-button border border-line active:opacity-80"
+            onPress={() => mutate()}
+            className="h-[52px] flex-1 items-center justify-center rounded-button bg-button active:opacity-80"
           >
-            <Text className="text-base font-bold text-ink">Record again</Text>
+            <Text className="text-base font-bold text-on-button">Try again</Text>
           </Pressable>
-          {clone.isError ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => mutate()}
-              className="h-[52px] flex-1 items-center justify-center rounded-button bg-button active:opacity-80"
-            >
-              <Text className="text-base font-bold text-on-button">Try again</Text>
-            </Pressable>
-          ) : (
-            <Pressable
-              accessibilityRole="button"
-              onPress={finish}
-              disabled={!clone.isSuccess || save.isPending || !name.trim()}
-              className={`h-[52px] flex-1 items-center justify-center rounded-button bg-button active:opacity-80 ${clone.isSuccess ? "" : "opacity-40"}`}
-            >
-              {save.isPending ? <ActivityIndicator color={colors["on-button"]} /> : <Text className="text-base font-bold text-on-button">Save voice</Text>}
-            </Pressable>
-          )}
-        </View>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            onPress={finish}
+            disabled={!clone.isSuccess || save.isPending || !name.trim()}
+            className={`h-[52px] flex-1 items-center justify-center rounded-button bg-button active:opacity-80 ${clone.isSuccess ? "" : "opacity-40"}`}
+          >
+            {save.isPending ? <ActivityIndicator color={colors["on-button"]} /> : <Text className="text-base font-bold text-on-button">Save voice</Text>}
+          </Pressable>
+        )}
+      </View>
     </View>
   );
 }

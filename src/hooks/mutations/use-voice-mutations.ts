@@ -43,7 +43,7 @@ export function useCreateVoice() {
   });
 }
 
-// Confirms, then deletes a clone. If it was the selected voice, the default library voice takes over.
+// Confirms, then deletes a clone. If it was the selected voice, the selected library voice takes over.
 export function useConfirmDeleteVoice() {
   const { user } = useUser();
   const supabase = useSupabase();
@@ -55,7 +55,8 @@ export function useConfirmDeleteVoice() {
       deleteCachedAudio(`sample-${voice.id}`, sampleExtension(voice));
       deleteCachedAudio(`preview-${voice.id}`);
       const studio = useStudioStore.getState();
-      if (studio.voice === voice.id) studio.setVoice(null);
+      if (studio.voice === voice.id) studio.setVoice(studio.library);
+      if (studio.clone === voice.id) useStudioStore.setState({ clone: null });
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.voices(user?.id) }),
     onError: (error) => Alert.alert("Couldn't delete this voice", messageFor(error)),
@@ -98,7 +99,7 @@ export function useStartClone() {
         ? [{ text: "OK" }]
         : [
             { text: "Not now", style: "cancel" },
-            { text: "See Pro", onPress: () => upgrade().catch((error) => Alert.alert("Couldn't open the plans", messageFor(error))) },
+            { text: "See Pro", onPress: () => upgrade.mutate() },
           ],
     );
   };

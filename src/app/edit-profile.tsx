@@ -1,5 +1,6 @@
 import { useUser } from "@clerk/expo";
 import { router } from "expo-router";
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
 
@@ -15,24 +16,14 @@ export default function EditProfile() {
   const { user } = useUser();
   const [firstName, setFirstName] = useState(user?.firstName ?? "");
   const [lastName, setLastName] = useState(user?.lastName ?? "");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
-  const save = async () => {
-    if (!firstName.trim() || !lastName.trim()) {
-      setError("Enter your first and last name.");
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
+  const save = useMutation({
+    mutationFn: async () => {
+      if (!firstName.trim() || !lastName.trim()) throw new Error("Enter your first and last name.");
       await user?.update({ firstName: firstName.trim(), lastName: lastName.trim() });
-      router.back();
-    } catch (updateError) {
-      setError(messageFor(updateError) ?? null);
-      setBusy(false);
-    }
-  };
+    },
+    onSuccess: () => router.back(),
+  });
 
   return (
     <View className="gap-4 bg-background px-5 pb-8 pt-6">
@@ -60,7 +51,7 @@ export default function EditProfile() {
             autoComplete="family-name"
             textContentType="familyName"
             returnKeyType="done"
-            onSubmitEditing={save}
+            onSubmitEditing={() => save.mutate()}
             className={input}
           />
         </View>
@@ -71,15 +62,15 @@ export default function EditProfile() {
         <Text className="text-base text-muted">{user?.primaryEmailAddress?.emailAddress}</Text>
       </View>
 
-      {error && <Text className="text-sm text-danger">{error}</Text>}
+      {save.error && <Text className="text-sm text-danger">{messageFor(save.error)}</Text>}
 
       <Pressable
         accessibilityRole="button"
-        disabled={busy}
-        onPress={save}
+        disabled={save.isPending}
+        onPress={() => save.mutate()}
         className="h-[52px] items-center justify-center rounded-button bg-button active:opacity-80"
       >
-        {busy ? (
+        {save.isPending ? (
           <ActivityIndicator color={colors["on-button"]} />
         ) : (
           <Text className="text-base font-bold text-on-button">Save</Text>

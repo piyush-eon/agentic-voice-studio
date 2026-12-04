@@ -24,7 +24,7 @@ export function useDeleteProject() {
       const studio = useStudioStore.getState();
       if (studio.projectId === project.id) studio.setProjectId(null);
     },
-    // Refreshes the Library, Home's drafts and last render, and the month's stats
+    // Refreshes the Library, Home's Recent and the month's stats
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: ["projects", user?.id] }),
@@ -40,7 +40,7 @@ export function useConfirmDeleteProject() {
   return (project: DeletableProject) =>
     Alert.alert(
       "Delete this project?",
-      "Its chat, script and recordings go too. It doesn't give back a voice-over for today.",
+      "Its chat, script and recordings go too. It doesn't give back this month's voice-overs.",
       [
         { text: "Cancel", style: "cancel" },
         {

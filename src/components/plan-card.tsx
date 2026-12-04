@@ -8,7 +8,7 @@ const GRADIENT = "linear-gradient(135deg, #3d6ef5, #2a4fc4)";
 const RING_CENTRE = "#3462e8";
 const BUTTON_TEXT = "#2350c8";
 
-// Today's generations left, as a white ring around the number
+// This month's voice-overs left, as a white ring around the number
 function UsageRing({ left, limit, size = 72, stroke = 8 }: { left: number; limit: number; size?: number; stroke?: number }) {
   const radius = (size - stroke) / 2;
   const circumference = 2 * Math.PI * radius;

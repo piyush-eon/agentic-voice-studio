@@ -4,11 +4,11 @@ import { ActivityIndicator, Pressable, Text, View } from "react-native";
 
 import { Chip } from "@/components/chip";
 import { VoiceAvatar } from "@/components/voice-avatar";
-import colors from "@/constants/colors";
 import { useVoicesQuery } from "@/hooks/queries/use-voices-query";
 import { usePlan } from "@/hooks/use-plan";
+import { useVoiceInfo } from "@/hooks/use-voice-info";
 import { useVoicePreview } from "@/hooks/use-voice-preview";
-import { ACCENTS, DEFAULT_VOICE, findLibraryVoice, LIBRARY_VOICES, type Accent } from "@/lib/voices";
+import { ACCENTS, findLibraryVoice, LIBRARY_VOICES, type Accent } from "@/lib/voices";
 import { useStudioStore } from "@/store/studio-store";
 
 // A row of voice avatars: your clones first, then the library voices your plan includes. Pro has a voice
@@ -22,17 +22,18 @@ import { useStudioStore } from "@/store/studio-store";
 export function VoicePicker({ value, onChange }: { value?: string; onChange?: (voice: string) => void }) {
   const { pro } = usePlan();
   const clones = useVoicesQuery().data ?? [];
-  const storeVoice = useStudioStore((state) => state.voice) ?? DEFAULT_VOICE.id;
+  const storeVoice = useStudioStore((state) => state.voice);
   const setStoreVoice = useStudioStore((state) => state.setVoice);
   const selected = value ?? storeVoice;
   const setVoice = onChange ?? setStoreVoice;
   const preview = useVoicePreview();
   const [accent, setAccent] = useState<Accent>(findLibraryVoice(selected)?.accent ?? "American");
 
-  const voices = [
-    ...clones.map((clone) => ({ id: clone.id, name: clone.name, color: clone.color ?? colors.accent, image: null, photoPath: clone.photo_path })),
-    ...LIBRARY_VOICES.filter((voice) => (pro ? voice.accent === accent : voice.free)).map((voice) => ({ ...voice, image: voice.photo, photoPath: null })),
-  ];
+  const voiceInfo = useVoiceInfo();
+  const voices = [...clones, ...LIBRARY_VOICES.filter((voice) => (pro ? voice.accent === accent : voice.free))].map(({ id }) => ({
+    id,
+    ...voiceInfo(id),
+  }));
 
   const chooseAccent = (next: Accent) => {
     setAccent(next);
@@ -69,7 +70,7 @@ export function VoicePicker({ value, onChange }: { value?: string; onChange?: (v
               className="w-14 items-center gap-1 active:opacity-80"
             >
               <View className={`h-12 w-12 items-center justify-center rounded-full border-2 ${active ? "border-accent" : "border-transparent"}`}>
-                <VoiceAvatar name={voice.name} color={voice.color} image={voice.image} photoPath={voice.photoPath}>
+                <VoiceAvatar voice={voice}>
                   {preview.loadingId === voice.id ? (
                     <ActivityIndicator color="#ffffff" />
                   ) : preview.playingId === voice.id ? (

@@ -5,7 +5,6 @@ export const queryKeys = {
   project: (userId?: string, projectId?: string) => ["projects", userId, projectId] as const,
   messages: (userId?: string, projectId?: string) => ["messages", userId, projectId] as const,
   library: (userId?: string) => ["projects", userId, "library"] as const,
-  latestGeneration: (userId?: string) => ["generations", userId, "latest"] as const,
   generation: (userId?: string, generationId?: string) => ["generations", userId, generationId] as const,
   audioUrl: (userId?: string, path?: string | null) => ["audio", userId, path] as const,
   monthStats: (userId?: string) => ["generations", userId, "month"] as const,

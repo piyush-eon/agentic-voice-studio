@@ -157,7 +157,7 @@ Full logs and scripts: `planning/openrouter/` (`LEARNINGS.md`, `AGENT_LEARNINGS.
 | Backend | **None.** The app calls OpenRouter directly with `EXPO_PUBLIC_OPENROUTER_API_KEY` (agent loop, guards, TTS in `lib/services`). |
 | AI | OpenRouter, no AI SDK; hand-written tool loop |
 | Server state | TanStack Query: projects, messages, voices, library, usage; mutations for agent turns and generation |
-| App state | Zustand: `useStudioStore` (voice, speed), appearance override |
+| App state | Zustand: `useStudioStore` (open project, voices, speed) |
 | Effects | `expo-blur`, `@gorhom/bottom-sheet`, Reanimated, Skia (waveforms), `expo-haptics`, `expo-audio` |
 | Subscriptions | Clerk Billing (see Backend Decision) |
 
@@ -545,7 +545,15 @@ Everything we hit while building, in order, so the video can show the real fixes
 - All are voice-design voices (AI-designed, not cloned). American, British, Indian, Australian, Irish and Scottish come from Fish Official (`api.fish.audio/model?author_id=…`, public, no key); the Nigerian and Singaporean pairs are community voices. No Chinese- or Spanish-accented English voices exist there.
 - **Other languages (4 Dec 2026):** Timbo writes in the language you ask for, in its own script (Devanagari for Hindi), and English if you don't say; Host:/Guest: labels and [tags] stay English. Before this the prompt said "Spoken English only", so a Hindi brief came back in English. Fish reads Hindi with the library voices (tested with Nandini).
 - **Voices tab:** an accent chip row (All + accents) above the library list; rows read "Steady narrator · American male".
-- **Voice picker** (New voice-over and Record sheets): Pro sees an accent row and one accent's voices at a time; picking an accent picks its first voice unless a clone is selected. Free sees its three American voices with no row.
+- **Voice picker** (Record sheet; New voice-over dropped its pickers 4 Dec 2026, since Record picks them anyway): Pro sees an accent row and one accent's voices at a time; picking an accent picks its first voice unless a clone is selected. Free sees its three American voices with no row.
+
+### Code cleanup (4 Dec 2026)
+- A review pass for shorter code, without splitting things into more components: about 480 fewer lines in `src/`.
+- Removed: unused queries (`getLatestGeneration`, `getProjects`), Settings' "Appearance · Soon" row, the unused `instructions` speech option.
+- `date-fns` for dates (`format`, `startOfMonth`) and one `clock()` in `lib/time.ts` instead of four `m:ss` helpers.
+- Busy flags became `useMutation` (Settings photo and Face ID, Record, Edit profile, player export). `useUpgrade` is a mutation that alerts its own errors, so buttons use `upgrade.isPending`.
+- One `useClipPlayer` (plus `playOrPause`) for the Library and voice previews; `useVoicePhoto` for every voice picture; `VoiceAvatar` takes the voice object.
+- The studio store starts with the default voices (no more `?? DEFAULT_VOICE.id`), and `openProject(id)` opens a chat from any screen.
 
 ### Studio bugs and gotchas
 - **"Free requests used up" while cloning (26 Nov):** it was the real daily cap, 52 of 50 used, $0 spent (`GET /api/v1/key` shows `free_model_daily_requests`). The 429 for it has `X-RateLimit-Remaining: 0` and `limit_source: "openrouter_free_tier_daily"`, and resets at 00:00 UTC (`X-RateLimit-Reset`). The app now says so with the reset time and doesn't retry; a busy model still retries. Every free model shares the 50: an agent turn uses up to 5, a clone 1, a one-voice recording 1 per sentence, a dialogue with a clone 1 per line.
@@ -558,12 +566,12 @@ Everything we hit while building, in order, so the video can show the real fixes
 - **Studio lost the open project after switching tabs:** it came from route params, which a tab switch drops. Fix: the open project lives in the Zustand studio store (`projectId`); New voice-over, Home drafts and the empty Studio set it. A **New chat** button (top right) clears it; the project itself stays saved. Coming back to the tab keeps a **draft** open, but an approved or recorded project resets to a new chat. A project opened from another screen (Home, Library, player, Plan a voice-over) sets `justOpened` in the store, so it's always shown on arrival; the flag clears the first time the tab comes into view.
 - **Finding a project again:** drafts are on Home; recorded projects used to be reachable only as audio. Now the Library is one list of projects (newest first) with format filter chips: tap a project to reopen its chat in Studio, ▶ plays its latest recording, ••• (recorded projects only) has Open player, Share MP3 and Open chat; deleting is a swipe (removes its MP3s from Storage; chat and recordings cascade; usage stays). Studio stays just the chat. The player and the Library's ••• menu have **Open in Studio**, which reopens the saved chat and script.
 - **Swipe to delete** (Library projects and Home Recent): same setup as Welth's transactions: `ReanimatedSwipeable` with its defaults and `overshootRight={false}`, so a swipe snaps open on a 64px red trash button and tapping it confirms. Overriding `friction` (2) and `rightThreshold` made it stiff, and a swipe-all-the-way version without a button didn't snap. The button is hidden until a swipe starts, or it peeks out past Home's rounder corners. Needs `GestureHandlerRootView` at the root layout.
-- **Player Share / Export MP3:** both open the share sheet (`expo-sharing`) with the MP3 copied to a file named after the voice-over; "Save to Files" is the export on a phone.
+- **Player Export MP3 and Share script (4 Dec 2026):** Export MP3 opens the share sheet (`expo-sharing`) with the MP3 copied to a file named after the voice-over; "Save to Files" is the export on a phone. The header's Share button used to do the same, so it now shares the script text (tags removed) with React Native's `Share`.
 - **Waveform in the cover** only filled half the width: fixed bar count and width. Added a `stretch` prop (`justifyContent: "space-between"`).
 - **OpenRouter model lookups:** `/models/<id>/endpoints` without `:free` shows the paid providers. Always check the `:free` ID.
 - **Lint `react-hooks/purity`:** no `Date.now()` during render. Read it once with `useState(() => Date.now())`.
 - **RN 0.88 refs:** `useRef<ScrollView>` no longer types; use `useRef<ComponentRef<typeof ScrollView>>(null)` (same for `TextInput`).
-- **"Change ›" in New voice-over** opened the Voices tab and closed the sheet, losing the typed idea. Replaced with an inline voice picker shared by New, Voices and the Record sheet.
+- **"Change ›" in New voice-over** opened the Voices tab and closed the sheet, losing the typed idea. Replaced with an inline voice picker (now only on the Record sheet).
 - **zsh:** never name a loop variable `path`; it overwrites `PATH`.
 
 ## Open / Next Steps

@@ -1,7 +1,6 @@
 import { useUser } from "@clerk/expo";
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
 import { ActivityIndicator, Alert, Pressable, Text, View } from "react-native";
 
 import { Chip } from "@/components/chip";
@@ -18,7 +17,7 @@ import { queryKeys } from "@/lib/query/keys";
 import { estimateSeconds } from "@/lib/script-guards";
 import { startGeneration } from "@/lib/services/generations";
 import { approveProject } from "@/lib/services/projects";
-import { DEFAULT_VOICE, findLibraryVoice, LIBRARY_VOICES } from "@/lib/voices";
+import { findLibraryVoice } from "@/lib/voices";
 import { SPEEDS, useStudioStore } from "@/store/studio-store";
 
 const label = "text-[13px] text-muted";
@@ -36,15 +35,12 @@ export default function Record() {
   const { data: project } = useProjectQuery(projectId);
   const usage = useUsageQuery();
   const { voice, guestVoice, speed, setSpeed, setGuestVoice } = useStudioStore();
-  const [busy, setBusy] = useState(false);
 
   const dialogue = !!project && isDialogue(project);
-  const hostVoice = voice ?? DEFAULT_VOICE.id;
-  const guest = guestVoice ?? LIBRARY_VOICES[1].id;
   // A cloned voice in a dialogue is recorded line by line (Fish can't mix it into one request)
-  const lineByLine = dialogue && [hostVoice, guest].some((id) => !findLibraryVoice(id));
+  const lineByLine = dialogue && [voice, guestVoice].some((id) => !findLibraryVoice(id));
 
-  const record = async () => {
+  const record = () => {
     if (!project || !user) return;
     if (usage.data && usage.data.left <= 0) {
       Alert.alert(
@@ -56,38 +52,38 @@ export default function Record() {
           ? [{ text: "OK" }]
           : [
               { text: "Not now", style: "cancel" },
-              { text: "See Pro", onPress: () => upgrade().catch(() => {}) },
+              { text: "See Pro", onPress: () => upgrade.mutate() },
             ],
       );
       return;
     }
 
-    if (dialogue && hostVoice === guest) {
+    if (dialogue && voice === guestVoice) {
       Alert.alert("Pick two voices", "The Host and the Guest need different voices so you can tell them apart.");
       return;
     }
 
-    setBusy(true);
-    try {
-      await approveProject(supabase, project.id);
+    start.mutate();
+  };
+
+  // Approves the script, then adds the recording's row; the Generating screen records it
+  const start = useMutation({
+    mutationFn: async () => {
+      const current = project!;
+      await approveProject(supabase, current.id);
       const turns = dialogue
-        ? (project.turns ?? parseDialogue(project.script)).map((turn) => ({ ...turn, voice: turn.speaker === "Host" ? hostVoice : guest }))
+        ? (current.turns ?? parseDialogue(current.script)).map((turn) => ({ ...turn, voice: turn.speaker === "Host" ? voice : guestVoice }))
         : undefined;
-      const generation = await startGeneration(supabase, user.id, {
-        projectId: project.id,
-        voice: hostVoice,
-        // Each recording keeps its own copy, so later edits don't change what this clip says
-        script: project.script,
-        turns,
-      });
-      queryClient.invalidateQueries({ queryKey: queryKeys.projects(user.id) });
+      // Each recording keeps its own copy of the script, so later edits don't change what this clip says
+      return startGeneration(supabase, user!.id, { projectId: current.id, voice, script: current.script, turns });
+    },
+    onSuccess: (generation) => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.projects(user?.id) });
       // The Generating screen takes this sheet's place and starts the recording
       router.replace({ pathname: "/generation/[id]", params: { id: generation.id, start: "1" } });
-    } catch (error) {
-      Alert.alert("Couldn't start recording", messageFor(error));
-      setBusy(false);
-    }
-  };
+    },
+    onError: (error) => Alert.alert("Couldn't start recording", messageFor(error)),
+  });
 
   if (!project) {
     return (
@@ -114,7 +110,7 @@ export default function Record() {
           </View>
           <View className="gap-2">
             <Text className={label}>Guest</Text>
-            <VoicePicker value={guest} onChange={setGuestVoice} />
+            <VoicePicker value={guestVoice} onChange={setGuestVoice} />
           </View>
         </>
       ) : (
@@ -144,10 +140,10 @@ export default function Record() {
       <Pressable
         accessibilityRole="button"
         onPress={record}
-        disabled={busy}
+        disabled={start.isPending}
         className="h-[54px] flex-row items-center justify-center gap-2.5 rounded-2xl bg-danger active:opacity-80"
       >
-        {busy ? (
+        {start.isPending ? (
           <ActivityIndicator color="#ffffff" />
         ) : (
           <>
