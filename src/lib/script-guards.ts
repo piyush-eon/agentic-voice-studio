@@ -42,6 +42,14 @@ export function estimateSeconds(words: number) {
   return Math.round(words / WORDS_PER_SECOND);
 }
 
+// Chat replies are shown as plain text, so Markdown marks like **bold** and `code` are dropped
+export function plainText(text: string) {
+  return text
+    .replace(/^\s*#{1,6}\s+/gm, "")
+    .replace(/(\*\*|__|\*|`)/g, "")
+    .trim();
+}
+
 // Makes a draft safe to read aloud: no markdown, emojis or hashtags, and only allowed tags
 export function cleanScript(script: string) {
   return (

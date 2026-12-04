@@ -8,8 +8,8 @@ export const SPEECH_MODELS = {
   free: "fish-audio/s2.1-pro-free:free",
   pro: "fish-audio/s2.1-pro",
 };
-// Off until paid recordings are switched on; until then Pro records on the free route too
-export const PAID_SPEECH = false;
+// Pro records on the paid route; set to false to keep everyone on the free route
+export const PAID_SPEECH = true;
 
 export function speechModelFor(pro: boolean) {
   return pro && PAID_SPEECH ? SPEECH_MODELS.pro : SPEECH_MODELS.free;
@@ -77,7 +77,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Free models get rate-limited, so retry busy responses (429, 503) up to 3 times: 1s, 2s, 4s.
 // The daily cap is a 429 too, but it returns straight away.
-async function fetchWithRetry(path: string, body: object) {
+async function fetchWithRetry(path: string, body: object, signal?: AbortSignal) {
   for (let attempt = 0; ; attempt++) {
     const response = await fetch(`${BASE_URL}${path}`, {
       method: "POST",
@@ -86,6 +86,7 @@ async function fetchWithRetry(path: string, body: object) {
         "Content-Type": "application/json",
       },
       body: JSON.stringify(body),
+      signal,
     });
     // Retrying won't help once the daily free requests are gone
     const busy =
@@ -113,22 +114,38 @@ type ChatResponse = {
   usage?: { prompt_tokens?: number; cost?: number };
 };
 
+// A free model can think for minutes or never answer, so every chat request gets a time limit
+const CHAT_TIMEOUT_MS = 90_000;
+
 // One chat request (no streaming). Returns the reply, which model answered and what it cost.
 export async function createChatCompletion({
   messages,
   tools,
+  timeoutMs = CHAT_TIMEOUT_MS,
 }: {
   messages: ChatMessage[];
   tools: object[];
+  timeoutMs?: number;
 }) {
-  const response = await fetchWithRetry("/chat/completions", {
-    models: AGENT_MODELS,
-    messages,
-    tools,
-  });
-  if (!response.ok) throw await errorFrom(response);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let data: ChatResponse;
+  try {
+    const response = await fetchWithRetry(
+      "/chat/completions",
+      { models: AGENT_MODELS, messages, tools },
+      controller.signal
+    );
+    if (!response.ok) throw await errorFrom(response);
+    data = await response.json();
+  } catch (error) {
+    if (controller.signal.aborted)
+      throw new Error("Timbo took too long to answer. Try again.");
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
 
-  const data: ChatResponse = await response.json();
   const message = data.choices[0]?.message;
   if (!message)
     throw new Error("The model returned an empty reply. Try again.");
@@ -200,10 +217,11 @@ export async function createSpeech({
   };
 }
 
-// What a paid request cost, in dollars. OpenRouter's stats can take a moment to appear after the
-// request, so it tries a few times; null if they never show up (the recording still saves).
+// What a paid request cost, in dollars. OpenRouter's stats appear 4 to 6 seconds after a speech
+// request (404 until then, measured 4 Dec), so it checks every 1.5s for up to 15s; null if they never
+// show up (the recording still saves).
 export async function getGenerationCost(generationId: string) {
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 10; attempt++) {
     await wait(1500);
     const response = await fetch(
       `${BASE_URL}/generation?id=${encodeURIComponent(generationId)}`,

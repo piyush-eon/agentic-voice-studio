@@ -1,6 +1,6 @@
 import { countDialogueWords, formatDialogue, isDialogue, parseDialogue } from "@/lib/dialogue";
 import { findFormat } from "@/lib/formats";
-import { ALLOWED_TAGS, cleanScript, countWords, estimateSeconds, isOverBudget, wordBudget } from "@/lib/script-guards";
+import { ALLOWED_TAGS, cleanScript, countWords, estimateSeconds, isOverBudget, plainText, wordBudget } from "@/lib/script-guards";
 import { createChatCompletion, type ChatMessage } from "@/lib/services/openrouter";
 import type { Project, ScriptDraft } from "@/lib/services/projects";
 
@@ -9,6 +9,8 @@ const MAX_STEPS = 5;
 // A fetched web page adds hundreds of thousands of prompt tokens. web_fetch runs on OpenRouter's side and
 // leaves no other trace in the response, so a big prompt is how we know the agent did research.
 const RESEARCH_TOKENS = 15_000;
+// How long the note after a saved draft can take before the default note is used instead
+const NOTE_TIMEOUT_MS = 20_000;
 
 const TOOLS = [
   // Runs on OpenRouter; free with the "openrouter" engine
@@ -62,7 +64,7 @@ ${current}
 How you work:
 - Research only when facts matter. If the brief names a page or official docs, read it with web_fetch first. Skip research for stories, opinions and everyday topics.
 - Every draft goes through the save_script tool. Never write the script in your chat reply.
-- After saving, reply in one or two short sentences: what you wrote or changed, then ask if they'd like changes or want to approve and record it.
+- After saving, reply in one or two short plain-text sentences (no Markdown): what you wrote or changed, then ask if they'd like changes or want to approve and record it.
 - For a change request, rewrite the whole script and save it again.
 - You can't record audio. The user records it with the Approve and record button.
 - Switch to two voices (voices: 2) when the user asks for a dialogue, conversation, interview, debate or back-and-forth between two people, and back to one (voices: 1) if they ask for a single narrator.
@@ -78,7 +80,8 @@ Script rules (a text-to-speech voice reads it aloud):
     Guest: Sort of! In 1969, ARPANET linked just four universities.
     Host: Four? That's it?
     Guest: [laughing] That's it. And the very first message crashed after two letters.
-- Spoken English only. No markdown, emojis, hashtags, stage directions or other names.
+- Write in the language the user asks for, in its own script (Devanagari for Hindi), and English if they don't say. Keep the Host: and Guest: labels and the [tags] in English.
+- Spoken words only. No markdown, emojis, hashtags, stage directions or other names.
 - Write numbers, symbols and code the way you'd say them, and describe code instead of quoting it.
 - Delivery tags in square brackets are acted out, not read. Use only these: ${ALLOWED_TAGS.map((tag) => `[${tag}]`).join(" ")}.
 - Put an emotion tag at the start of a sentence, [emphasis] right before the word to stress, and [break] or [long-break] for pauses. Don't tag every sentence.
@@ -116,7 +119,15 @@ export async function runAgentTurn({ project, history, message, saveDraft, onPro
   let cost = 0;
 
   for (let step = 0; step < MAX_STEPS && reply === null; step++) {
-    const response = await createChatCompletion({ messages, tools: TOOLS });
+    let response;
+    try {
+      // Once a draft is saved, the rest is only the short note, so a slow model doesn't keep you waiting
+      response = await createChatCompletion({ messages, tools: TOOLS, timeoutMs: saved ? NOTE_TIMEOUT_MS : undefined });
+    } catch (error) {
+      // The draft is already saved, so finish with the default note instead of an error
+      if (saved) break;
+      throw error;
+    }
     model = response.model;
     cost += response.cost;
     messages.push(response.message);
@@ -142,7 +153,7 @@ export async function runAgentTurn({ project, history, message, saveDraft, onPro
         report();
         continue;
       }
-      reply = response.message.content?.trim() || "Done.";
+      reply = plainText(response.message.content ?? "") || "Done.";
       break;
     }
 

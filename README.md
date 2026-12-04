@@ -36,7 +36,7 @@
 - **One or two voices:** any format can be a Host and Guest conversation. Ask for "a dialogue" in the chat and Timbo switches.
 - **Voice cloning:** read a teleprompter for about 20 seconds, or upload a clip. Your clone works in single-voice and two-voice scripts.
 - **Library:** every project with an inline waveform player, script previews, format filters and swipe to delete.
-- **Free and Pro plans:** Clerk Billing with web checkout, already signed in through Native to Web SSO.
+- **Free and Pro plans:** Clerk Billing with web checkout, already signed in through Native to Web SSO. Pro records on Fish's paid route, and the player shows what each recording cost.
 - **Face ID sign-in,** local notifications when a script or voice-over is ready, and chats saved per project.
 
 ## Meet Timbo
@@ -62,7 +62,7 @@ Timbo is the orb that writes your scripts. He idles, listens while you record a 
 | Server state       | TanStack Query                                                                                          |
 | App state          | Zustand                                                                                                 |
 | Script agent       | OpenRouter chat completions with the `models` fallback array (free Nemotron models)                     |
-| Voice              | OpenRouter text to speech with Fish Audio S2.1 (free route): library voices, cloning, multi-speaker     |
+| Voice              | OpenRouter text to speech with Fish Audio S2.1 (free route; Pro records on the paid S2.1 Pro route)     |
 | Audio              | `expo-audio` for playback and recording, `expo-file-system` for caching                                 |
 
 ## Getting started
@@ -99,7 +99,7 @@ cp .env.example .env
 
 ### 4. OpenRouter
 
-Create an API key and paste it into `EXPO_PUBLIC_OPENROUTER_API_KEY`. Timbr only uses `:free` models, so it costs nothing.
+Create an API key and paste it into `EXPO_PUBLIC_OPENROUTER_API_KEY`. Script writing and Free recordings use `:free` models, so they cost nothing. Pro recordings use Fish's paid S2.1 Pro route (about $15 per million characters, so under a cent for a 30s script): add a few dollars of credit to test Pro, or set `PAID_SPEECH` to `false` in `src/lib/services/openrouter.ts` to keep everyone on the free route.
 
 > Free models allow **50 requests a day** per account. A Studio message uses up to 5, a recording 1, and a two-voice recording with a clone 1 per line. Adding $10 of credits raises the limit to 1,000 a day.
 

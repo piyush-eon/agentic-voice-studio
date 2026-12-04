@@ -28,6 +28,25 @@ function joinMp3(parts: ArrayBuffer[]) {
   return joined.buffer;
 }
 
+// Fish picks its own pauses and its [break] tags barely lengthen them (0.4s with or without, measured
+// 4 Dec), so a one-voice script is recorded a sentence at a time with real silence between sentences
+const SENTENCE_PAUSE_SECONDS = 0.7;
+
+// Silent MP3 frames in Fish's format (MPEG-1 Layer III, 128 kbps, 44.1 kHz, mono): a frame header
+// followed by zeros decodes as 1152 samples of silence
+function silence(seconds: number) {
+  const frameBytes = 417;
+  const frames = Math.round((seconds * 44_100) / 1152);
+  const bytes = new Uint8Array(frameBytes * frames);
+  for (let frame = 0; frame < frames; frame++) bytes.set([0xff, 0xfb, 0x90, 0xc4], frame * frameBytes);
+  return bytes.buffer;
+}
+
+// "Hi there. [excited] Ready?" → ["Hi there.", "[excited] Ready?"]. Ends at . ! ? or the Hindi ।
+export function splitSentences(script: string) {
+  return (script.match(/[^.!?।]+(?:[.!?।]+["'”’)]*|$)/g) ?? []).map((sentence) => sentence.trim()).filter(Boolean);
+}
+
 // Records an approved script: Fish TTS (the free route, or the paid one on Pro once PAID_SPEECH is on),
 // cache the MP3 on the phone, upload it to Storage, then mark the row DONE with its cost and log one TTS
 // use. A failure marks the row FAILED and isn't counted.
@@ -74,8 +93,18 @@ export function useGenerateAudio() {
           const speech = await request;
           return { audio: speech.audio, generationIds: [speech.generationId] };
         };
-        // The script's [tags] carry the emotion, so no clip-wide instructions are sent
-        if (!turns?.length) return one(speak(generation.voice, generation.script));
+        // The script's [tags] carry the emotion, so no clip-wide instructions are sent.
+        // One request per sentence, joined with a pause between each.
+        if (!turns?.length) {
+          const sentences = splitSentences(generation.script);
+          if (sentences.length <= 1) return one(speak(generation.voice, generation.script));
+          const parts = await Promise.all(sentences.map((sentence) => speak(generation.voice, sentence)));
+          const pause = silence(SENTENCE_PAUSE_SECONDS);
+          return {
+            audio: joinMp3(parts.flatMap((part, index) => (index ? [pause, part.audio] : [part.audio]))),
+            generationIds: parts.map((part) => part.generationId),
+          };
+        }
 
         // Library voices only: the whole dialogue in one multi-speaker request
         if (turns.every((turn) => findLibraryVoice(turn.voice))) {

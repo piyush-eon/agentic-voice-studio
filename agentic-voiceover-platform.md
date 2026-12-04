@@ -157,7 +157,7 @@ Full logs and scripts: `planning/openrouter/` (`LEARNINGS.md`, `AGENT_LEARNINGS.
 | Backend | **None.** The app calls OpenRouter directly with `EXPO_PUBLIC_OPENROUTER_API_KEY` (agent loop, guards, TTS in `lib/services`). |
 | AI | OpenRouter, no AI SDK; hand-written tool loop |
 | Server state | TanStack Query: projects, messages, voices, library, usage; mutations for agent turns and generation |
-| App state | Zustand: `usePlayerStore` (mini player across tabs), `useStudioStore` (voice, speed), appearance override |
+| App state | Zustand: `useStudioStore` (voice, speed), appearance override |
 | Effects | `expo-blur`, `@gorhom/bottom-sheet`, Reanimated, Skia (waveforms), `expo-haptics`, `expo-audio` |
 | Subscriptions | Clerk Billing (see Backend Decision) |
 
@@ -241,12 +241,12 @@ Full logs and scripts: `planning/openrouter/` (`LEARNINGS.md`, `AGENT_LEARNINGS.
   6. Approve and record sheet (voice, speed, quota; emotion is already in the script's tags)
   7. Generating: big thinking Timbo, waveform, steps, "Keep Timbr open until it's done."
   8. Player (waveform scrubber, cost)
-  9. Library and glass mini player
+  9. Library (glass mini player dropped 4 Dec 2026)
   9b. Library, empty: mic-stand Timbo (idle, bobbing), "No voice-overs yet", New voice-over button. Home's last-render tile reuses it small.
   10. Voices (swipe cards)
   11. Clone (teleprompter and mic-level rings)
   12. Dialogue (multi-speaker)
-  13. Settings: a modal opened from the Home avatar (no tab bar). Profile hero with tap-to-change photo (expo-image-picker + Clerk user.setProfileImage()), monthly stats, the blue bento plan tile (Free: today's limit as a ring + Upgrade; Pro: renewal, cost, Manage), grouped rows with current values, Sign out and Delete account at the bottom
+  13. Settings: a modal opened from the Home avatar (no tab bar). Profile hero with tap-to-change photo (expo-image-picker + Clerk user.setProfileImage()), monthly stats, the blue bento plan tile (Free: this month's limit as a ring + Upgrade; Pro: renewal, cost, Manage), grouped rows with current values, Sign out and Delete account at the bottom
 - **Dropped:** the separate script editor. Its controls moved into the Approve sheet, and text edits happen in the Studio chat.
 
 ## Database (applied 26 Nov 2026)
@@ -283,7 +283,7 @@ Full logs and scripts: `planning/openrouter/` (`LEARNINGS.md`, `AGENT_LEARNINGS.
 12. Generation: upload to Storage, progress, retries
 13. Voice library and cloning your own voice
 14. Dialogue mode
-15. Library and mini player
+15. Library
 16. Free vs Pro with Clerk Billing: PricingTable sheet, `has()`, `usage.cost` on screen
 17. Fallbacks, 429s, free-tier limits (honest take)
 18. Publish with EAS
@@ -407,7 +407,7 @@ Everything we hit while building, in order, so the video can show the real fixes
 - **Bug:** `focusManager`/`onlineManager` listeners attached at import crashed the **web** build with "window is not defined" (the web page is server-rendered). Fix: attach them only when `Platform.OS !== "web"`; TanStack handles the browser itself.
 
 ### Home and New voice-over with real data
-- **Home:** greeting by time of day; Today tile counts today's `TTS` usage against the plan's limit; Your voice shows the clone or "Clone your voice"; Last render shows the newest finished clip or Timbo's empty state; Drafts lists real projects; pull to refresh.
+- **Home:** greeting by time of day; This month tile counts this month's `TTS` usage against the plan's limit (was a daily Today tile until 2 Dec 2026); Your voice shows the clone or "Clone your voice"; Last render shows the newest finished clip or Timbo's empty state; Drafts lists real projects; pull to refresh.
 - **New voice-over:** "Start with Timbo" creates a project (title from the idea, brief, format, length) and opens Studio on it. "Short" and "Narration" both save as `VOICEOVER`.
 - **Supabase join:** `.select("*, projects(title)")` on `generations` gets the project title in one request.
 
@@ -459,7 +459,7 @@ Everything we hit while building, in order, so the video can show the real fixes
 - **Free daily cap:** 50 free requests a day per key (shared by every user) until $10 of credits are bought.
 
 ### Studio agent and recording (the whole flow)
-- **Flow:** New voice-over creates a project → Studio opens and the agent writes v1 from the brief → "Ask for changes" revises → Approve and record sheet (voice, delivery, speed, today's limit) → Generating screen → player.
+- **Flow:** New voice-over creates a project → Studio opens and the agent writes v1 from the brief → "Ask for changes" revises → Approve and record sheet (voice, delivery, speed, this month's limit) → Generating screen → player.
 - **Agent** (`src/lib/services/agent.ts`): hand-written tool loop, no SDK, max 5 requests a turn.
   - `models: [nemotron-3-ultra:free, nemotron-3.5-lightning:free, openrouter/free]`. Tested 26 Nov: the fallback list works (a busy model was skipped, another free Nemotron answered, cost $0).
   - Tools: `openrouter:web_fetch` (free engine, max 3) and `save_script(title, script)`.
@@ -476,9 +476,9 @@ Everything we hit while building, in order, so the video can show the real fixes
 - **Generating screen** starts the recording once (a module-level set guards against React running effects twice), polls the row every 2s while RUNNING, and treats a RUNNING row over 3 minutes old as "cut off".
 - **Formats** (`src/lib/formats.ts`): Short, Explainer, Narration, Story, Ad, Podcast intro. Each adds a one-line writing guide to the agent's prompt; stored in `projects.format`, no schema change.
 - **Empty Studio tab** is just the chat: Timbo asks for an idea, and the first message creates a project (length read from "30s" in the text, default 30s) and starts the agent.
-- **Library tab:** every DONE generation, newest first, with format filter chips (only formats you've recorded), inline play with a progress line, tap a row for the full player, ••• for Share MP3 (`expo-sharing`) and Delete. Clips made on another phone download once from Storage into the cache. Deleting removes the file and row but not the `usage_events` row, so it doesn't refund today's limit. Empty state uses the mic-stand Timbo.
+- **Library tab:** every DONE generation, newest first, with format filter chips (only formats you've recorded), inline play with a progress line, tap a row for the full player, ••• for Share MP3 (`expo-sharing`) and Delete. Clips made on another phone download once from Storage into the cache. Deleting removes the file and row but not the `usage_events` row, so it doesn't refund this month's limit. Empty state uses the mic-stand Timbo.
 - **Gotcha:** a `useFocusEffect` cleanup that depends on a function recreated every render runs on every render. `pause` is wrapped in `useCallback` so playback isn't stopped by its own status updates.
-- **Not built yet:** the glass mini player that keeps playing across tabs.
+- **Dropped (4 Dec 2026):** the glass mini player that keeps playing across tabs. Not planned for this version.
 
 ### Cloning your voice (26 Nov 2026)
 - **Fish clones on the fly.** There's no "create voice" call: every request in a cloned voice sends the sample as `input_references` (base64) and no `voice`. So saving a clone just stores the sample; `voices.fish_voice_id` stays empty.
@@ -489,7 +489,7 @@ Everything we hit while building, in order, so the video can show the real fixes
   - Optional **photo** under the name (`expo-image-picker`, square crop). Saved as `photo.jpg` in the clone's folder (`voices.photo_path`, added 26 Nov) and shown instead of the initial in the pickers, the Voices card and dialogue bubbles (`components/voice-avatar.tsx`, signed link).
 - **Storage:** `audio/<user_id>/voices/<voice_id>/sample.m4a` plus `preview.mp3`, under the existing folder policy. The pickers' play button plays `preview.mp3`, so a clone's preview costs no request. Both are kept in the cache after saving.
 - **Plan limits:** Free gets 1 cloned voice, Pro unlimited (`useStartClone`).
-- **Voices tab (design 8b, plus your voice):** big cards on top: **your voice first** (your first clone, or "Clone it in 20 seconds" before you have one), then the Selected voice and a dialogue's Guest, each shown once, then **Your voices** as a list (one row per clone: avatar, name, date, ▶, ••• for Rename (iOS, `Alert.prompt`) and Delete) ending in a Clone row, then **Library voices**. A row per clone scales to any number; one big card per clone didn't.
+- **Voices tab (design 8b, plus your voice):** two big cards on top: **a clone and a library voice, both kept selected** (4 Dec 2026). The clone is the one picked last (your first until you pick one; "Clone it in 20 seconds" before you have one) and the library voice is the one picked last (Hannah by default). Picking one never clears the other, and both stay ticked in their lists. Whichever was tapped last records and is tagged **Selected**; the other is tagged Cloned or Library (`clone` and `library` in the studio store). No "You" tag: a clone can be anyone's voice. Then **Your voices** as a list (one row per clone: avatar, name, date, ▶, ••• for Rename (iOS, `Alert.prompt`) and Delete) ending in a Clone row, then **Library voices**. A row per clone scales to any number; one big card per clone didn't.
 - **Gotchas:**
   - Recording mode sends iPhone playback to the earpiece: set `allowsRecording: false` again after stopping.
   - The mic permission text is a config plugin option (`microphonePermission`), so Expo Go shows its own text.
@@ -508,8 +508,8 @@ Everything we hit while building, in order, so the video can show the real fixes
   - **A clone in a dialogue:** Fish refuses it ("Reference audio cannot be combined with multi-speaker input", tested). So each line is recorded on its own, in order, and the MP3s are joined by appending the bytes. Fish's MP3s are bare 128 kbps mono frames with no header, so the joined file plays and decodes cleanly (checked with ffmpeg). This uses one request per line, out of the free 50 a day.
 
 ### Home: Recent and ideas (26 Nov 2026)
-- The **Last render** tile became a **Pro card** on Free (dark tile, "Go Pro · $9.99/mo", the Pro limits from `lib/plans.ts`, Upgrade to Pro opening the plans like Settings, celebrating mic-stand Timbo). Pro users get nothing there: Recent already has their recordings with ▶.
-- Home looked empty once nothing was a draft. **Drafts** became **Recent**: the last 4 projects (from the Library query, so it knows which have a recording), drafts first, each with a Draft tag, ▶ (opens the player) or Approved; swipe to delete; "See all" opens the Library.
+- The **Last render** tile became a **Pro card** on Free (dark tile, "Timbr Pro · $9.99/mo", the Pro limits from `lib/plans.ts`, Upgrade to Pro opening the plans like Settings, celebrating mic-stand Timbo). Pro users get nothing there: Recent already has their recordings with ▶.
+- Home looked empty once nothing was a draft. **Drafts** became **Recent**: the last 4 projects (from the Library query, so it knows which have a recording), drafts first, each with a Draft tag, ▶ or Approved. Tapping a recorded row opens its player (4 Dec 2026); drafts and unrecorded scripts open the chat. Swipe to delete; "See all" opens the Library.
 - A **Try one** section (3 ideas that opened Plan a voice-over filled in) was tried and removed; `new.tsx` still accepts `idea`, `format`, `length` and `speakers` params.
 
 ### Library cards (26 Nov 2026)
@@ -527,27 +527,32 @@ Everything we hit while building, in order, so the video can show the real fixes
 - **Limit:** the work runs on the phone, so iOS pauses it a few seconds after leaving the app. The useful case is moving to another tab while Timbo writes (30–60s) or a recording runs.
 - Gotchas: Android needs a channel before the permission prompt appears; `Notifications.AndroidImportance` trips eslint's `import/namespace` (re-export), disabled on that line.
 
-### Pro: paid voice model (30 Nov 2026, switched off)
+### Pro: paid voice model (30 Nov 2026, on since 4 Dec)
 - **Decision:** the paid model is for **recording only**. Script writing stays on the free models for both plans.
 - Pro records on `fish-audio/s2.1-pro` (paid Fish route: same voices, cloning and multi-speaker, no shared 50-a-day limit or busy pool), about $15 per million characters, so roughly $0.006 for a 30s script. Previews and a clone's first line stay free.
-- `SPEECH_MODELS` + `PAID_SPEECH = false` in `lib/services/openrouter.ts`; `speechModelFor(pro)` picks the route. Nothing calls the paid model until `PAID_SPEECH` is true.
-- The real cost is looked up after recording (`GET /api/v1/generation?id=…`, `total_cost`, retried while the stats appear) and saved in `generations.cost_usd` and `usage_events`. The player shows "Fish S2.1 Pro" for paid recordings.
+- `SPEECH_MODELS` + `PAID_SPEECH = true` in `lib/services/openrouter.ts`; `speechModelFor(pro)` picks the route. Set it to false to keep everyone on the free route.
+- The real cost is looked up after recording (`GET /api/v1/generation?id=…`, `total_cost`). The stats return 404 for 4–6 seconds after a speech request, so it checks every 1.5s for up to 15s; the first version gave up at 4.5s and saved $0 (fixed 4 Dec 2026) and saved in `generations.cost_usd` and `usage_events`. The player shows "Fish S2.1 Pro" for paid recordings.
 - Considered and not chosen for scripts: Claude Sonnet 5.5 / GPT 6.2 Sol / Gemini 4 Carbon ($2/$10 per M). Warning if revisited: one `web_fetch` adds ~550k prompt tokens, ~$1.10 a research turn on those.
 - **Model confirmed (2 Dec 2026):** S2.1 Pro stays Pro's model. Drama 3 was considered, but Piyush heard all 21 library voices on S2.1 Pro and every accent worked. Paid requests sent all at once can get a 402 `in_flight_budget_exhausted` (not low credit), so send them one at a time, which recording already does.
-- To do in Clerk: update the plan features and the $9.99 price (see the plan features list above).
+- Clerk dashboard updated with the $9.99 price and the plan features (4 Dec 2026).
+- **Switched on (4 Dec 2026):** `PAID_SPEECH = true`. Tested on a phone: recording on Pro, cloning, and the cost on the player.
 
 ### Accents (2 Dec 2026)
 - **Decision:** accent belongs to the voice, not a per-request setting. Fish's accent comes from the voice itself, and asking a voice for another accent is unreliable. Clones always keep their own accent.
 - ElevenLabs was considered and dropped: on OpenRouter it takes text only (no cloning, no multi-speaker) and costs 3–5× Fish.
 - Each library voice has an `accent` (`ACCENTS` in `lib/voices.ts`). The first seven sound American. Pro adds a man and a woman for each of British (James, Sophia), Indian (Gautam, Nandini), Australian (Riley, Chloe), Irish (Eoin, Eimear), Scottish (Gordon, Eilidh), Nigerian (Chidi, Amara) and Singaporean (Wei Jie, Xin Yi): 21 library voices in all.
 - Fish's generic "A natural, professional <X> English voice…" voices don't carry the accent: Rohan and Priya (Indian) and the Nigerian and Singaporean pairs sounded wrong. Indian now uses Gautam and Nandini (Fish Official, "Indian-accented English…"). Nigerian and Singaporean use community voice-design voices whose descriptions ask for the accent (Chidi is "Adu", a Nigerian Igbo man picked by ear on the free route after the "Lagos" one sounded wrong; Amara is "Ngozi Okoro", a thick Igbo accent, picked by ear after "Mega Star" and four others sounded wrong; its creator's account has been deleted, so it's the likeliest to disappear; Fish Support's "Trey", "18-female-singapore"); voice design means AI-designed, not cloned. Risk: their authors could delete them, which would break those voices.
-- All are Fish Official voice-design voices (`api.fish.audio/model?author_id=…`, public, no key). No Chinese- or Spanish-accented English voices exist there; Fish has native Spanish and Chinese voices for scripts in those languages.
+- All are voice-design voices (AI-designed, not cloned). American, British, Indian, Australian, Irish and Scottish come from Fish Official (`api.fish.audio/model?author_id=…`, public, no key); the Nigerian and Singaporean pairs are community voices. No Chinese- or Spanish-accented English voices exist there.
+- **Other languages (4 Dec 2026):** Timbo writes in the language you ask for, in its own script (Devanagari for Hindi), and English if you don't say; Host:/Guest: labels and [tags] stay English. Before this the prompt said "Spoken English only", so a Hindi brief came back in English. Fish reads Hindi with the library voices (tested with Nandini).
 - **Voices tab:** an accent chip row (All + accents) above the library list; rows read "Steady narrator · American male".
 - **Voice picker** (New voice-over and Record sheets): Pro sees an accent row and one accent's voices at a time; picking an accent picks its first voice unless a clone is selected. Free sees its three American voices with no row.
 
 ### Studio bugs and gotchas
-- **"Free requests used up" while cloning (26 Nov):** it was the real daily cap, 52 of 50 used, $0 spent (`GET /api/v1/key` shows `free_model_daily_requests`). The 429 for it has `X-RateLimit-Remaining: 0` and `limit_source: "openrouter_free_tier_daily"`, and resets at 00:00 UTC (`X-RateLimit-Reset`). The app now says so with the reset time and doesn't retry; a busy model still retries. Every free model shares the 50: an agent turn uses up to 5, a clone 1, a dialogue with a clone 1 per line.
-- **Accents:** asking Fish for an accent ("speak with a British/Indian accent") had no audible effect when Piyush listened. Accent comes only from the voice; Fish's library has no official Indian-English voice, so cloning is the way to get one.
+- **"Free requests used up" while cloning (26 Nov):** it was the real daily cap, 52 of 50 used, $0 spent (`GET /api/v1/key` shows `free_model_daily_requests`). The 429 for it has `X-RateLimit-Remaining: 0` and `limit_source: "openrouter_free_tier_daily"`, and resets at 00:00 UTC (`X-RateLimit-Reset`). The app now says so with the reset time and doesn't retry; a busy model still retries. Every free model shares the 50: an agent turn uses up to 5, a clone 1, a one-voice recording 1 per sentence, a dialogue with a clone 1 per line.
+- **Accents:** asking Fish for an accent ("speak with a British/Indian accent") had no audible effect when Piyush listened. Accent comes only from the voice, so each accent needs its own voice (see Accents above).
+- **No pauses between sentences (4 Dec 2026):** Fish S2.1 picks its own pauses. Measured with ffmpeg `silencedetect`: 0.4–0.6s after ".", "।", `[break]`, `[long-break]` or `[pause]`, and no change from ellipses, blank lines or an `instructions` direction. Fix: a one-voice script is recorded one request per sentence (`splitSentences`, ends at . ! ? ।), joined with 0.7s of silence the app builds itself (silent MP3 frames: MPEG-1 Layer III header `FF FB 90 C4` + zeros, 417 bytes per 1152 samples, Fish's 128 kbps 44.1 kHz mono). Gaps come out at about 0.95s. Dialogues stay one request.
+- **Stuck on "Writing a note" (4 Dec 2026):** after a draft is saved, one more model call writes the short note. `openrouter/free` can pick a slow model, and there was no time limit. Now every chat call stops at 90s, and the note gets 20s; if it's slow or fails, the turn ends with "Here's the new draft. Want any changes?" since the draft is already saved. Reopening the chat had looked "done" because the draft was saved before the note.
+- **Asterisks in replies (4 Dec 2026):** models write `**bold**`, and React Native's `<Text>` shows it as is. Replies are now plain text: the prompt asks for no Markdown and `plainText()` strips `**`, `*`, backticks and `#` (also from old saved replies and the notification).
 - **Sheet → tab:** `router.navigate("/studio")` from the New voice-over sheet stacked Studio as another sheet. Fix: `router.dismiss()` first, then navigate.
 - **Record sheet broken (avatars stacked top-left):** a horizontal `ScrollView` inside a `formSheet` with `sheetAllowedDetents: "fitToContents"` gets laid out wrongly. Fix: no ScrollView in content-sized sheets; the voice picker is a wrapping row.
 - **Studio lost the open project after switching tabs:** it came from route params, which a tab switch drops. Fix: the open project lives in the Zustand studio store (`projectId`); New voice-over, Home drafts and the empty Studio set it. A **New chat** button (top right) clears it; the project itself stays saved. Coming back to the tab keeps a **draft** open, but an approved or recorded project resets to a new chat. A project opened from another screen (Home, Library, player, Plan a voice-over) sets `justOpened` in the store, so it's always shown on arrival; the flag clears the first time the tab comes into view.
@@ -574,14 +579,15 @@ Everything we hit while building, in order, so the video can show the real fixes
   - The app icon can't animate. For an animated splash, show the still splash first, then hand over to an in-app animated logo.
 - [x] Subscriptions: Clerk Billing with web checkout in a browser sheet
 - [ ] Ask Clerk: India availability, native checkout plans (passing the Expo session to the web is solved by Native to Web SSO)
-- [x] Supabase with Clerk, five-table schema, user sync
+- [x] Supabase with Clerk, six-table schema (`messages` added back 26 Nov), user sync
 - [x] TanStack Query + Zustand, Home and Settings with real data
 - [x] Upgrade to Pro and Manage subscription on iOS (Expo Go)
-- [ ] Test upgrade and manage on Android (likely needs a development build for Native to Web SSO)
-- [ ] Confirm the "Renews … · $9.99/mo" line on the Pro card (`clerk.billing.getSubscription` on React Native)
-- [ ] Pick Pro models from the live catalog once credits arrive
-- [ ] Curate and test 6–10 Fish library voices (names in mockups are placeholders)
-- [ ] Rerun the agent test with the code guards, and check that 15s comes out at about 15s
+- [x] Test upgrade and manage on Android
+- [x] Confirm the "Renews … · $9.99/mo" line on the Pro card (`clerk.billing.getSubscription` on React Native)
+- [x] Pick Pro models from the live catalog once credits arrive (S2.1 Pro, 2 Dec 2026)
+- [x] Switch on `PAID_SPEECH` and make one paid test recording on Pro (4 Dec 2026)
+- [x] Curate and test Fish library voices (21 voices in 8 accents, picked by ear)
+- [x] Check that 15s comes out at about 15s (11–15s; the target is a ceiling, so that's fine)
 - [ ] Test the `models` fallback array and structured output for scripts
 - [x] Test biometric enrollment after email-code sign-in on a real iPhone (Android still to test)
 - [ ] Check Expo Go / development build compatibility for `expo-glass-effect` and `expo-audio` metering

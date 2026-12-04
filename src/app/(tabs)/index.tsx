@@ -67,7 +67,12 @@ export default function Home() {
   const [refreshing, setRefreshing] = useState(false);
 
   const recent = recentProjects(projects.data ?? []);
-  const clone = voices.data?.[0];
+  // The selected voice when it's a clone, else the clone picked last (or your first) while a library voice is selected
+  const selectedVoice = useStudioStore((state) => state.voice);
+  const lastClone = useStudioStore((state) => state.clone);
+  const clones = voices.data ?? [];
+  const clone =
+    clones.find((voice) => voice.id === selectedVoice) ?? clones.find((voice) => voice.id === lastClone) ?? clones[0];
   const loadFailed = projects.isError || usage.isError || voices.isError;
 
   // Falls back to the part of the email before the @ for accounts made without a name
@@ -184,7 +189,7 @@ export default function Home() {
           <View className="flex-row items-center gap-3 overflow-hidden rounded-tile bg-ink py-2.5 pl-2 pr-3">
             <Timbo state="done" size={40} />
             <View className="flex-1">
-              <Text className="text-[15px] font-bold text-white">Go Pro · $9.99/mo</Text>
+              <Text className="text-[15px] font-bold text-white">Timbr Pro · $9.99/mo</Text>
               <Text className="text-xs text-white/75" numberOfLines={1}>
                 {PLAN_LIMITS.pro.monthlyVoiceOvers} a month, {ACCENTS.length} accents, unlimited clones
               </Text>
@@ -215,8 +220,13 @@ export default function Home() {
                 <SwipeToDelete key={project.id} onDelete={() => confirmDelete(project)}>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityHint="Opens the chat in Studio"
+                    accessibilityHint={clip ? "Opens the player" : "Opens the chat in Studio"}
+                    // A recording opens its player; a draft or an unrecorded script opens its chat
                     onPress={() => {
+                      if (clip) {
+                        router.push({ pathname: "/generation/[id]", params: { id: clip.id } });
+                        return;
+                      }
                       useStudioStore.getState().setProjectId(project.id);
                       router.navigate("/studio");
                     }}
@@ -240,16 +250,10 @@ export default function Home() {
                     {project.status === "DRAFT" ? (
                       <Text className="overflow-hidden rounded-tag bg-warn-soft px-2 py-[3px] text-xs font-bold text-warn">Draft</Text>
                     ) : clip ? (
-                      // Opens the full player; the row itself opens the chat, as in the Library
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Play ${project.title}`}
-                        onPress={() => router.push({ pathname: "/generation/[id]", params: { id: clip.id } })}
-                        hitSlop={6}
-                        className="h-9 w-9 items-center justify-center rounded-full bg-button active:opacity-80"
-                      >
+                      // The whole row opens the player; the button just shows it's playable
+                      <View className="h-9 w-9 items-center justify-center rounded-full bg-button">
                         <SymbolView name={{ ios: "play.fill", android: "play_arrow" }} size={14} tintColor={colors["on-button"]} />
-                      </Pressable>
+                      </View>
                     ) : (
                       <Text className="overflow-hidden rounded-tag bg-ok-soft px-2 py-[3px] text-xs font-bold text-ok">Approved</Text>
                     )}

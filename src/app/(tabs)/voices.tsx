@@ -17,7 +17,7 @@ import { useVoiceInfo } from "@/hooks/use-voice-info";
 import { useVoicePreview } from "@/hooks/use-voice-preview";
 import { messageFor } from "@/lib/errors";
 import type { Voice } from "@/lib/services/voices";
-import { ACCENTS, DEFAULT_VOICE, LIBRARY_VOICES, type Accent, type LibraryVoice } from "@/lib/voices";
+import { ACCENTS, DEFAULT_VOICE, findLibraryVoice, LIBRARY_VOICES, type Accent, type LibraryVoice } from "@/lib/voices";
 import { useStudioStore } from "@/store/studio-store";
 
 const label = "text-[13px] text-muted";
@@ -67,7 +67,7 @@ function PlayButton({ playing, loading, light, onPress }: { playing: boolean; lo
   );
 }
 
-// Voices: your voice first on top, then what's in use (the selected voice, and a dialogue's Guest), then
+// Voices: your selected clone and selected library voice on top, then
 // your cloned voices as a list that fits any number of them, then the library voices, filtered by accent.
 export default function Voices() {
   const insets = useSafeAreaInsets();
@@ -80,17 +80,19 @@ export default function Voices() {
   const preview = useVoicePreview();
   const voiceInfo = useVoiceInfo();
   const selected = useStudioStore((state) => state.voice) ?? DEFAULT_VOICE.id;
-  const guestVoice = useStudioStore((state) => state.guestVoice);
   const setVoice = useStudioStore((state) => state.setVoice);
   // null shows every accent
   const [accent, setAccent] = useState<Accent | null>(null);
   const libraryVoices = LIBRARY_VOICES.filter((voice) => !accent || voice.accent === accent);
   const freeCount = LIBRARY_VOICES.filter((voice) => voice.free).length;
 
-  // Your first clone, then the selected voice and a dialogue's Guest, each shown once
-  const yours = clones[0]?.id;
-  const topCards = [...new Set([yours, selected, guestVoice].filter((id): id is string => !!id))];
-  const tagFor = (voiceId: string) => (voiceId === selected ? "Selected" : voiceId === guestVoice ? "Guest" : "You");
+  // A clone and a library voice stay selected side by side, each shown on top; the one picked last
+  // records. Until you clone, the invite card takes the clone's place.
+  const lastClone = useStudioStore((state) => state.clone);
+  const library = useStudioStore((state) => state.library) ?? DEFAULT_VOICE.id;
+  const shownClone = clones.find((voice) => voice.id === lastClone) ?? clones[0];
+  const topCards = [shownClone?.id, library].filter((id): id is string => !!id);
+  const tagFor = (voiceId: string) => (voiceId === selected ? "Selected" : findLibraryVoice(voiceId) ? "Library" : "Cloned");
   const locked = (voice: LibraryVoice) => !voice.free && !pro;
 
   const play = async (voiceId: string) => {
@@ -158,7 +160,7 @@ export default function Voices() {
         <Text className={`${label} px-5`}>Tap play to hear each voice</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-2.5 px-4">
           {/* Until you've cloned, your card is the way in */}
-          {!yours && (
+          {!shownClone && (
             <Pressable
               accessibilityRole="button"
               onPress={startClone}
@@ -215,7 +217,7 @@ export default function Voices() {
             <Pressable
               key={clone.id}
               accessibilityRole="button"
-              accessibilityState={{ selected: selected === clone.id }}
+              accessibilityState={{ selected: clone.id === shownClone?.id }}
               onPress={() => setVoice(clone.id)}
               className={`flex-row items-center gap-3 px-3.5 py-3 active:bg-card-muted ${index ? "border-t border-line" : ""}`}
             >
@@ -225,7 +227,7 @@ export default function Voices() {
                   <Text className="shrink text-base font-bold text-ink" numberOfLines={1}>
                     {clone.name}
                   </Text>
-                  {selected === clone.id && (
+                  {clone.id === shownClone?.id && (
                     <SymbolView name={{ ios: "checkmark.circle.fill", android: "check_circle" }} size={16} tintColor={colors.accent} />
                   )}
                 </View>
@@ -274,7 +276,7 @@ export default function Voices() {
             <Pressable
               key={voice.id}
               accessibilityRole="button"
-              accessibilityState={{ selected: selected === voice.id }}
+              accessibilityState={{ selected: library === voice.id }}
               onPress={() => choose(voice)}
               className={`flex-row items-center gap-3 px-3.5 py-3 active:bg-card-muted ${index ? "border-t border-line" : ""}`}
             >
@@ -290,7 +292,7 @@ export default function Voices() {
                       Pro
                     </Text>
                   )}
-                  {selected === voice.id && (
+                  {library === voice.id && (
                     <SymbolView name={{ ios: "checkmark.circle.fill", android: "check_circle" }} size={16} tintColor={colors.accent} />
                   )}
                 </View>

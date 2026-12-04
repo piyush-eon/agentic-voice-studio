@@ -10,6 +10,7 @@ import type { ChatMessage } from "@/lib/services/openrouter";
 import { saveScript, type Project } from "@/lib/services/projects";
 import { askForNotifications, notify } from "@/lib/notifications";
 import { logUsage } from "@/lib/services/usage";
+import { plainText } from "@/lib/script-guards";
 
 export type ChatBubble = { id: string; role: "user" | "assistant"; text: string };
 
@@ -20,7 +21,8 @@ const HISTORY_LIMIT = 20;
 function toBubbles(messages: Message[], brief: string): ChatBubble[] {
   return messages
     .filter((message, index) => !(index === 0 && message.role === "user" && message.content === brief))
-    .map((message) => ({ id: message.id, role: message.role, text: message.content }));
+    // Replies saved before Markdown was stripped still have it
+    .map((message) => ({ id: message.id, role: message.role, text: message.role === "assistant" ? plainText(message.content) : message.content }));
 }
 
 // The Studio chat for one project, saved in the messages table so it's there when the project reopens.
