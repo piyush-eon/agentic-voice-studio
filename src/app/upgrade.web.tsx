@@ -33,7 +33,7 @@ export default function Upgrade() {
 
   return (
     <ScrollView className="flex-1 bg-background" contentContainerClassName="mx-auto w-full max-w-[760px] gap-5 px-4 py-10">
-      <Wordmark height={32} color={colors.ink} />
+      <Wordmark height={24} color={colors.ink} />
       <Text className="text-[28px] font-extrabold tracking-[-0.4px] text-ink">
         {manage ? "Your subscription" : "Pick your plan"}
       </Text>

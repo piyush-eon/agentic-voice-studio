@@ -504,8 +504,9 @@ Everything we hit while building, in order, so the video can show the real fixes
 - The agent writes one line per turn starting with `Host:` or `Guest:`; `lib/dialogue.ts` splits it into turns and saves them in `projects.turns`. A draft without both speakers is sent back to the model.
 - **Studio** shows each line as a bubble with the speaker and voice ("Host · Adrian"). The Record sheet has a Host picker and a Guest picker; they must differ.
 - **Recording:**
-  - Library voices only: one multi-speaker request, `input: [{ text, voice }, …]`.
-  - **A clone in a dialogue:** Fish refuses it ("Reference audio cannot be combined with multi-speaker input", tested). So each line is recorded on its own, in order, and the MP3s are joined by appending the bytes. Fish's MP3s are bare 128 kbps mono frames with no header, so the joined file plays and decodes cleanly (checked with ffmpeg). This uses one request per line, out of the free 50 a day.
+  - Each line is recorded on its own and the MP3s are joined by appending the bytes, with 0.6s of silence between speakers (4 Dec 2026). Fish's MP3s are bare 128 kbps mono frames with no header, so the joined file plays and decodes cleanly (checked with ffmpeg). This uses one request per line, out of the free 50 a day.
+  - It used to be one multi-speaker request (`input: [{ text, voice }, …]`) for library voices, but Fish leaves no gap between speakers, so the second one started the instant the first stopped.
+  - A clone can't be in a multi-speaker request anyway: Fish refuses it ("Reference audio cannot be combined with multi-speaker input", tested).
 
 ### Home: Recent and ideas (26 Nov 2026)
 - The **Last render** tile became a **Pro card** on Free (dark tile, "Timbr Pro · $9.99/mo", the Pro limits from `lib/plans.ts`, Upgrade to Pro opening the plans like Settings, celebrating mic-stand Timbo). Pro users get nothing there: Recent already has their recordings with ▶.

@@ -31,6 +31,8 @@ function joinMp3(parts: ArrayBuffer[]) {
 // Fish picks its own pauses and its [break] tags barely lengthen them (0.4s with or without, measured
 // 4 Dec), so a one-voice script is recorded a sentence at a time with real silence between sentences
 const SENTENCE_PAUSE_SECONDS = 0.7;
+// Between dialogue lines, so one speaker doesn't start the instant the other stops
+const SPEAKER_PAUSE_SECONDS = 0.6;
 
 // Silent MP3 frames in Fish's format (MPEG-1 Layer III, 128 kbps, 44.1 kHz, mono): a frame header
 // followed by zeros decodes as 1152 samples of silence
@@ -86,37 +88,20 @@ export function useGenerateAudio() {
         return createSpeech({ input: text, reference: await reference, speed, model });
       };
 
-      // The MP3 and the OpenRouter id of every request it took (one, or one per dialogue line)
+      // The MP3 and the OpenRouter id of every request it took: one per sentence, or one per dialogue line.
+      // The script's [tags] carry the emotion, so no clip-wide instructions are sent.
       const record = async (): Promise<{ audio: ArrayBuffer; generationIds: (string | null)[] }> => {
-        const turns = generation.turns;
-        const one = async (request: ReturnType<typeof createSpeech>) => {
-          const speech = await request;
-          return { audio: speech.audio, generationIds: [speech.generationId] };
+        // A dialogue is recorded a line at a time too, rather than as one multi-speaker request: Fish
+        // leaves no gap between speakers, and won't take a cloned voice in one anyway
+        const lines = generation.turns?.length
+          ? generation.turns.map((turn) => ({ voice: turn.voice, text: turn.text }))
+          : splitSentences(generation.script).map((text) => ({ voice: generation.voice, text }));
+        const parts = await Promise.all(lines.map((line) => speak(line.voice, line.text)));
+        const pause = silence(generation.turns?.length ? SPEAKER_PAUSE_SECONDS : SENTENCE_PAUSE_SECONDS);
+        return {
+          audio: joinMp3(parts.flatMap((part, index) => (index ? [pause, part.audio] : [part.audio]))),
+          generationIds: parts.map((part) => part.generationId),
         };
-        // The script's [tags] carry the emotion, so no clip-wide instructions are sent.
-        // One request per sentence, joined with a pause between each.
-        if (!turns?.length) {
-          const sentences = splitSentences(generation.script);
-          if (sentences.length <= 1) return one(speak(generation.voice, generation.script));
-          const parts = await Promise.all(sentences.map((sentence) => speak(generation.voice, sentence)));
-          const pause = silence(SENTENCE_PAUSE_SECONDS);
-          return {
-            audio: joinMp3(parts.flatMap((part, index) => (index ? [pause, part.audio] : [part.audio]))),
-            generationIds: parts.map((part) => part.generationId),
-          };
-        }
-
-        // Library voices only: the whole dialogue in one multi-speaker request
-        if (turns.every((turn) => findLibraryVoice(turn.voice))) {
-          return one(
-            createSpeech({ input: turns.map((turn) => ({ text: turn.text, voice: findLibraryVoice(turn.voice)!.id })), speed, model }),
-          );
-        }
-        // Fish won't take a cloned voice in a multi-speaker request ("Reference audio cannot be combined
-        // with multi-speaker input"), so each line is recorded on its own, in order, and the clips joined
-        const parts = [];
-        for (const turn of turns) parts.push(await speak(turn.voice, turn.text));
-        return { audio: joinMp3(parts.map((part) => part.audio)), generationIds: parts.map((part) => part.generationId) };
       };
 
       const speech = await record();

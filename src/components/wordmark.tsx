@@ -5,7 +5,8 @@ export function Wordmark({ height = 40, color }: { height?: number; color: strin
   return (
     <Image
       source={require("@/assets/brand/wordmark/wordmark.png")}
-      style={{ height, aspectRatio: 617 / 240 }}
+      // Trimmed to the letters, so `height` is the height of the letters themselves
+      style={{ height, aspectRatio: 565 / 184 }}
       contentFit="contain"
       tintColor={color}
       accessibilityLabel="timbr"

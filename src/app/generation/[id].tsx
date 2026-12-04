@@ -243,7 +243,9 @@ export default function GenerationScreen() {
   });
 
   // The words without their [tags], to paste under a video or into a caption
-  const shareScript = () => Share.share({ title, message: generation!.script.replace(/\[[^\]]*\]\s*/g, "").trim() });
+  // `generation?.` even though it's always loaded by now: React Compiler reads what callbacks use on
+  // every render, and a plain `generation.` here crashed the screen while it was still loading
+  const shareScript = () => Share.share({ title, message: (generation?.script ?? "").replace(/\[[^\]]*\]\s*/g, "").trim() });
 
   return (
     <View className="flex-1 bg-background" style={{ paddingBottom: Math.max(insets.bottom, 16) }}>

@@ -197,7 +197,7 @@ export default function SignIn() {
         style={{ paddingTop: insets.top, paddingBottom: insets.bottom + 16 }}
       >
         <View className="mb-2 gap-3">
-          <Wordmark height={46} color={colors.ink} />
+          <Wordmark height={35} color={colors.ink} />
           <Text className="text-[17px] text-muted">Your ideas, voiced in minutes.</Text>
         </View>
 
