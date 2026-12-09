@@ -8,12 +8,12 @@
     "scheme": "timbr",
     "userInterfaceStyle": "light",
     "ios": {
-      "icon": "./assets/expo.icon",
+      "icon": "./assets/timbr.icon",
       "bundleIdentifier": "com.roadsidecoder.timbr"
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#3D6EF5",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -59,7 +59,8 @@
         "expo-audio",
         { "microphonePermission": "Timbr records a short sample of your voice so it can clone it." }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      ["expo-notifications", { "enableRemoteNotifications": false }]
     ],
     "experiments": {
       "typedRoutes": true,
