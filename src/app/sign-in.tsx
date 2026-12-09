@@ -21,7 +21,6 @@ const input = "min-h-6 p-0 text-base tracking-normal text-ink";
 // and if there's no account yet, ask for a name and sign up instead. Either way Clerk emails a 6-digit code.
 // If biometric sign-in is on for this phone, it opens on a "Welcome back" step instead.
 type Step = "biometric" | "email" | "name" | "code";
-type Mode = "signIn" | "signUp";
 
 function isMissingAccount(error: unknown) {
   return isClerkAPIResponseError(error) && error.errors[0]?.code === "form_identifier_not_found";
@@ -38,19 +37,21 @@ export default function SignIn() {
   const [lastName, setLastName] = useState("");
   const [code, setCode] = useState("");
   const [step, setStep] = useState<Step>("email");
-  const [mode, setMode] = useState<Mode>("signIn");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [biometricUser, setBiometricUser] = useState<BiometricUser | null>(null);
-  const [biometryLabel, setBiometryLabel] = useState("Face ID");
+  // Who turned on biometrics on this phone, and what the phone calls it ("Face ID", "fingerprint"…)
+  const [biometric, setBiometric] = useState<{ user: BiometricUser | null; label: string } | null>(null);
+
+  const emailAddress = email.trim();
+  // Only a new email goes through the name step, so a name means we're signing up
+  const isSignUp = firstName.trim() !== "";
 
   useEffect(() => {
     const checkBiometrics = async () => {
       try {
         const { isAvailable } = await getAvailability();
         if (!isAvailable) return;
-        setBiometryLabel(await getBiometryLabel());
-        setBiometricUser(await getBiometricUser());
+        setBiometric({ user: await getBiometricUser(), label: await getBiometryLabel() });
         setStep("biometric");
       } catch {
         // Expo Go has no biometrics module, so it stays on the email step
@@ -64,105 +65,96 @@ export default function SignIn() {
     navigate: () => router.replace("/"),
   };
 
-  const sendCode = async () => {
-    const emailAddress = email.trim();
-    if (!emailAddress) return;
-    setBusy(true);
-    setError(null);
-
-    const { error: signInError } = await signIn.emailCode.sendCode({ emailAddress });
-    if (!signInError) {
-      setMode("signIn");
-      setStep("code");
-    } else if (isMissingAccount(signInError)) {
-      // New email: ask for their name before creating the account
-      setMode("signUp");
-      setStep("name");
-    } else {
-      setError(messageFor(signInError));
-    }
-    setBusy(false);
-  };
-
-  const createAccount = async () => {
-    if (!firstName.trim() || !lastName.trim()) {
-      setError("Enter your first and last name.");
-      return;
-    }
-    setBusy(true);
-    setError(null);
-
-    // Needs "First and last name" turned on in the Clerk dashboard (User & authentication)
-    const { error: createError } = await signUp.create({
-      emailAddress: email.trim(),
-      firstName: firstName.trim(),
-      lastName: lastName.trim(),
-    });
-    const { error: sendError } = createError ? { error: createError } : await signUp.verifications.sendEmailCode();
-    if (sendError) setError(messageFor(sendError));
-    else setStep("code");
-    setBusy(false);
-  };
-
-  // Takes the code as an argument because CodeInput calls this before the `code` state has updated
-  const verify = async (value = code) => {
-    if (value.length < 6 || busy) return;
-    setBusy(true);
-    setError(null);
-
-    if (mode === "signIn") {
-      const { error: verifyError } = await signIn.emailCode.verifyCode({ code: value });
-      if (verifyError) setError(messageFor(verifyError));
-      else if (signIn.status === "complete") await signIn.finalize(finishOptions);
-      else setError("This account needs another sign-in step we don't support yet.");
-    } else {
-      const { error: verifyError } = await signUp.verifications.verifyEmailCode({ code: value });
-      if (verifyError) setError(messageFor(verifyError));
-      else if (signUp.status === "complete") await signUp.finalize(finishOptions);
-      else setError("Sign-up needs more details. Check the required fields in the Clerk dashboard.");
-    }
-    setBusy(false);
-  };
-
-  const signInWithBiometrics = async () => {
+  // Spinner on and old error cleared; anything a step throws shows under the form
+  const run = async (action: () => Promise<void>) => {
     setBusy(true);
     setError(null);
     try {
-      const result = await biometricSignIn({ reason: "Sign in to Timbr" });
-      if (result.status === "complete" && result.createdSessionId) {
-        // Stack.Protected in the root layout swaps to the tabs once the session is active
-        await result.setActive({ session: result.createdSessionId });
-      } else {
-        setError("This account needs another sign-in step. Use your email instead.");
-      }
-    } catch (biometricError) {
-      if (!isCanceled(biometricError)) setError(messageFor(biometricError) ?? null);
+      await action();
+    } catch (e) {
+      if (!isCanceled(e)) setError(messageFor(e) ?? null);
     }
     setBusy(false);
   };
 
+  const sendCode = () =>
+    run(async () => {
+      if (!emailAddress) return;
+      const { error: sendError } = await signIn.emailCode.sendCode({ emailAddress });
+      // New email: ask for their name before creating the account
+      if (isMissingAccount(sendError)) return setStep("name");
+      if (sendError) throw sendError;
+      setStep("code");
+    });
+
+  const createAccount = () =>
+    run(async () => {
+      if (!firstName.trim() || !lastName.trim()) throw new Error("Enter your first and last name.");
+      // Needs "First and last name" turned on in the Clerk dashboard (User & authentication)
+      const { error: createError } = await signUp.create({
+        emailAddress,
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+      });
+      if (createError) throw createError;
+      const { error: sendError } = await signUp.verifications.sendEmailCode();
+      if (sendError) throw sendError;
+      setStep("code");
+    });
+
+  // Takes the code as an argument because CodeInput calls this before the `code` state has updated
+  const verify = (value = code) => {
+    if (value.length < 6 || busy) return;
+    return run(async () => {
+      if (isSignUp) {
+        const { error: verifyError } = await signUp.verifications.verifyEmailCode({ code: value });
+        if (verifyError) throw verifyError;
+        if (signUp.status !== "complete") {
+          throw new Error("Sign-up needs more details. Check the required fields in the Clerk dashboard.");
+        }
+        await signUp.finalize(finishOptions);
+      } else {
+        const { error: verifyError } = await signIn.emailCode.verifyCode({ code: value });
+        if (verifyError) throw verifyError;
+        if (signIn.status !== "complete") throw new Error("This account needs another sign-in step we don't support yet.");
+        await signIn.finalize(finishOptions);
+      }
+    });
+  };
+
+  const signInWithBiometrics = () =>
+    run(async () => {
+      const result = await biometricSignIn({ reason: "Sign in to Timbr" });
+      if (result.status !== "complete" || !result.createdSessionId) {
+        throw new Error("This account needs another sign-in step. Use your email instead.");
+      }
+      // Stack.Protected in the root layout swaps to the tabs once the session is active
+      await result.setActive({ session: result.createdSessionId });
+    });
+
   const startOver = () => {
     setStep("email");
-    setMode("signIn");
+    setFirstName("");
+    setLastName("");
     setCode("");
     setError(null);
   };
 
-  const submit = { biometric: signInWithBiometrics, email: sendCode, name: createAccount, code: () => verify() }[step];
-
   if (step === "biometric") {
-    const name = biometricUser?.firstName || biometricUser?.email.split("@")[0];
+    const user = biometric?.user;
+    const name = user?.firstName || user?.email.split("@")[0];
+    const biometryLabel = biometric?.label ?? "Face ID";
     return (
       <View
         className="flex-1 items-center justify-center gap-[18px] bg-background px-7"
         style={{ paddingTop: insets.top, paddingBottom: insets.bottom + 16 }}
       >
-        <Avatar name={name ?? "T"} imageUrl={biometricUser?.imageUrl} size={92} />
+        <Avatar name={name ?? "T"} imageUrl={user?.imageUrl} size={92} />
         <View className="items-center gap-1.5">
           <Text className="text-center text-[32px] font-extrabold leading-[36px] tracking-[-0.6px] text-ink">
             Welcome back{name ? `,\n${name}` : ""}
           </Text>
-          {biometricUser?.email && <Text className="text-sm text-muted">{biometricUser.email}</Text>}
+          {user?.email && <Text className="text-sm text-muted">{user.email}</Text>}
         </View>
         <SymbolView
           name={{ ios: biometryLabel === "Touch ID" ? "touchid" : "faceid", android: "fingerprint" }}
@@ -189,6 +181,8 @@ export default function SignIn() {
       </View>
     );
   }
+
+  const submit = { email: sendCode, name: createAccount, code: () => verify() }[step];
 
   return (
     <KeyboardAvoidingView className="flex-1 bg-background" behavior={Platform.OS === "ios" ? "padding" : undefined}>
@@ -224,7 +218,7 @@ export default function SignIn() {
           <>
             <View>
               <Text className="mb-0.5 text-xl font-bold text-ink">Create your account</Text>
-              <Text className={label}>{email.trim()}</Text>
+              <Text className={label}>{emailAddress}</Text>
             </View>
             <View className="flex-row gap-2.5">
               <View className={`${field} flex-1`}>
@@ -259,7 +253,7 @@ export default function SignIn() {
 
         {step === "code" && (
           <View className="gap-2.5">
-            <Text className={label}>Code sent to {email.trim()}</Text>
+            <Text className={label}>Code sent to {emailAddress}</Text>
             {/* Verifies on its own once all 6 digits are in */}
             <CodeInput value={code} onChangeText={setCode} onComplete={verify} />
           </View>
