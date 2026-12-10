@@ -44,7 +44,6 @@ const pulse = {
   animationIterationCount: "infinite",
   animationDirection: "alternate",
 } as const;
-const label = "text-[13px] text-muted";
 
 function greeting() {
   const hour = new Date().getHours();
@@ -177,12 +176,12 @@ export default function Home() {
 
         <View className="flex-row gap-2.5">
           <View className={`${tile} flex-1`}>
-            <Text className={label}>This month</Text>
+            <Text className="text-[13px] text-muted">This month</Text>
             <Text className="text-[32px] font-extrabold tracking-[-0.6px] text-ink">
               {usage.data?.left ?? "–"}
               <Text className="text-[15px] font-semibold text-muted"> left</Text>
             </Text>
-            <Text className={label}>of {usage.data?.limit ?? "–"} voice-overs</Text>
+            <Text className="text-[13px] text-muted">of {usage.data?.limit ?? "–"} voice-overs</Text>
             <View className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-line">
               <View
                 className="h-full bg-accent"
@@ -203,12 +202,12 @@ export default function Home() {
                 <View className="absolute inset-0 bg-black/45" />
               </>
             )}
-            <Text className={clonePhoto ? "text-[13px] text-white/85" : label}>Your voice</Text>
+            <Text className={`text-[13px] ${clonePhoto ? "text-white/85" : "text-muted"}`}>Your voice</Text>
             <Text className={`text-base font-bold ${clonePhoto ? "text-white" : "text-ink"}`} numberOfLines={1}>
               {clone ? `${clone.name} (cloned)` : "Clone your voice"}
             </Text>
             <Waveform bars={20} height={26} seed={9} barWidth={3} color={clonePhoto ? "#ffffff" : clone ? undefined : colors.line} />
-            <Text className={clonePhoto ? "text-[13px] text-white/85" : label}>{clone ? "Ready to use" : "10 to 20 seconds of you"}</Text>
+            <Text className={`text-[13px] ${clonePhoto ? "text-white/85" : "text-muted"}`}>{clone ? "Ready to use" : "10 to 20 seconds of you"}</Text>
           </Pressable>
         </View>
 
@@ -247,7 +246,7 @@ export default function Home() {
                   <Text className="text-base font-bold text-ink" numberOfLines={1}>
                     {unfinished.title}
                   </Text>
-                  <Text className={label} numberOfLines={1}>
+                  <Text className="text-[13px] text-muted" numberOfLines={1}>
                     {projectLine(unfinished)}
                   </Text>
                 </View>
@@ -283,7 +282,7 @@ export default function Home() {
                       <Text className="text-base font-bold text-ink" numberOfLines={1}>
                         {project.title}
                       </Text>
-                      <Text className={label} numberOfLines={1}>
+                      <Text className="text-[13px] text-muted" numberOfLines={1}>
                         {projectLine(project)}
                       </Text>
                     </View>

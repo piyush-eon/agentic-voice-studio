@@ -23,8 +23,6 @@ import type { LibraryProject } from "@/lib/services/projects";
 import { clock } from "@/lib/time";
 import { openProject } from "@/store/studio-store";
 
-const label = "text-[13px] text-muted";
-
 // 36 bars of 3px with 2px gaps; the played part is drawn over it at the same width
 const WAVE_BARS = 36;
 const WAVE_WIDTH = WAVE_BARS * 5 - 2;
@@ -59,7 +57,7 @@ function Stat({ value, title }: { value: string; title: string }) {
   return (
     <View className="flex-1 gap-0.5 rounded-tile border border-line bg-card px-3 py-2.5">
       <Text className="text-[22px] font-extrabold tracking-[-0.4px] text-ink">{value}</Text>
-      <Text className={label}>{title}</Text>
+      <Text className="text-[13px] text-muted">{title}</Text>
     </View>
   );
 }
@@ -110,7 +108,7 @@ export default function Library() {
       >
         <View className="flex-row items-baseline justify-between px-1">
           <Text className="text-[30px] font-extrabold tracking-[-0.6px] text-ink">Library</Text>
-          <Text className={label}>
+          <Text className="text-[13px] text-muted">
             {projects.length} {projects.length === 1 ? "project" : "projects"}
           </Text>
         </View>
@@ -183,7 +181,7 @@ export default function Library() {
                           <Text className="text-base font-bold text-ink" numberOfLines={1}>
                             {project.title}
                           </Text>
-                          <Text className={label} numberOfLines={1}>
+                          <Text className="text-[13px] text-muted" numberOfLines={1}>
                             {voiceIds.map((voiceId) => voiceInfo(voiceId).name).join(" & ")} · {meta}
                           </Text>
                         </View>
@@ -255,7 +253,7 @@ export default function Library() {
                         <Text className="text-base font-bold text-ink" numberOfLines={1}>
                           {project.title}
                         </Text>
-                        <Text className={label} numberOfLines={1}>
+                        <Text className="text-[13px] text-muted" numberOfLines={1}>
                           {meta} · {project.revision ? `v${project.revision}` : "no script yet"}
                         </Text>
                       </View>

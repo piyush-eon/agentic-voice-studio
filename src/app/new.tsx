@@ -34,8 +34,6 @@ const SUGGESTIONS = [
   "Podcast intro: this week, why AI coding agents still need humans",
 ];
 
-const label = "text-[13px] text-muted";
-
 // Opened from the "+" (empty), or from one of Home's ideas (filled in through the params)
 export default function NewVoiceOver() {
   const insets = useSafeAreaInsets();
@@ -95,7 +93,7 @@ export default function NewVoiceOver() {
         </View>
 
         <View className="gap-1.5 rounded-card border border-line bg-card p-3.5">
-          <Text className={label}>Your idea</Text>
+          <Text className="text-[13px] text-muted">Your idea</Text>
           <TextInput
             value={idea}
             onChangeText={setIdea}
@@ -108,7 +106,7 @@ export default function NewVoiceOver() {
         </View>
 
         <View className="gap-2">
-          <Text className={label}>Format</Text>
+          <Text className="text-[13px] text-muted">Format</Text>
           <View className="flex-row flex-wrap gap-2">
             {FORMATS.map((item) => (
               <Chip key={item.value} label={item.label} selected={format === item.value} onPress={() => setFormat(item.value)} />
@@ -117,7 +115,7 @@ export default function NewVoiceOver() {
         </View>
 
         <View className="gap-2">
-          <Text className={label}>Length</Text>
+          <Text className="text-[13px] text-muted">Length</Text>
           <View className="flex-row flex-wrap gap-2">
             {LENGTHS.map((item) => (
               <Chip key={item} label={item} selected={length === item} onPress={() => setLength(item)} />
@@ -126,7 +124,7 @@ export default function NewVoiceOver() {
         </View>
 
         <View className="gap-2">
-          <Text className={label}>Voices</Text>
+          <Text className="text-[13px] text-muted">Voices</Text>
           <View className="flex-row flex-wrap gap-2">
             {SPEAKERS.map((item) => (
               <Chip key={item.value} label={item.label} selected={speakers === item.value} onPress={() => setSpeakers(item.value)} />
@@ -135,7 +133,7 @@ export default function NewVoiceOver() {
         </View>
 
         <View className="gap-2">
-          <Text className={label}>Or try one</Text>
+          <Text className="text-[13px] text-muted">Or try one</Text>
           {SUGGESTIONS.map((suggestion) => (
             <Pressable
               key={suggestion}

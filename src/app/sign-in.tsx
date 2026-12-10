@@ -14,7 +14,6 @@ import { getBiometricUser, getBiometryLabel, isCanceled, type BiometricUser } fr
 import { messageFor } from "@/lib/errors";
 
 const field = "gap-1 rounded-button border border-line bg-card px-3.5 py-2.5";
-const label = "text-[13px] text-muted";
 const input = "min-h-6 p-0 text-base tracking-normal text-ink";
 
 // One screen for both sign in and sign up: try to sign in with the email,
@@ -197,7 +196,7 @@ export default function SignIn() {
 
         {step === "email" && (
           <View className={field}>
-            <Text className={label}>Email</Text>
+            <Text className="text-[13px] text-muted">Email</Text>
             <TextInput
               value={email}
               onChangeText={setEmail}
@@ -218,11 +217,11 @@ export default function SignIn() {
           <>
             <View>
               <Text className="mb-0.5 text-xl font-bold text-ink">Create your account</Text>
-              <Text className={label}>{emailAddress}</Text>
+              <Text className="text-[13px] text-muted">{emailAddress}</Text>
             </View>
             <View className="flex-row gap-2.5">
               <View className={`${field} flex-1`}>
-                <Text className={label}>First name</Text>
+                <Text className="text-[13px] text-muted">First name</Text>
                 <TextInput
                   value={firstName}
                   onChangeText={setFirstName}
@@ -235,7 +234,7 @@ export default function SignIn() {
                 />
               </View>
               <View className={`${field} flex-1`}>
-                <Text className={label}>Last name</Text>
+                <Text className="text-[13px] text-muted">Last name</Text>
                 <TextInput
                   value={lastName}
                   onChangeText={setLastName}
@@ -253,7 +252,7 @@ export default function SignIn() {
 
         {step === "code" && (
           <View className="gap-2.5">
-            <Text className={label}>Code sent to {emailAddress}</Text>
+            <Text className="text-[13px] text-muted">Code sent to {emailAddress}</Text>
             {/* Verifies on its own once all 6 digits are in */}
             <CodeInput value={code} onChangeText={setCode} onComplete={verify} />
           </View>

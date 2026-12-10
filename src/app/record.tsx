@@ -20,8 +20,6 @@ import { approveProject } from "@/lib/services/projects";
 import { findLibraryVoice } from "@/lib/voices";
 import { SPEEDS, useStudioStore } from "@/store/studio-store";
 
-const label = "text-[13px] text-muted";
-
 // "Approve and record": voice and speed, with this month's limit shown before it's spent. The emotion is
 // already in the script's [tags], planned with the agent. A dialogue picks a voice for each speaker.
 // Recording approves the script, so only an approved script ever reaches the voice model.
@@ -97,7 +95,7 @@ export default function Record() {
     <View className="gap-4 bg-card px-5 pb-10 pt-7">
       <View className="flex-row items-baseline justify-between">
         <Text className="text-[22px] font-extrabold text-ink">{dialogue ? "Record this dialogue" : "Record this script"}</Text>
-        <Text className={label}>
+        <Text className="text-[13px] text-muted">
           v{project.revision} · {project.word_count} words
         </Text>
       </View>
@@ -105,23 +103,23 @@ export default function Record() {
       {dialogue ? (
         <>
           <View className="gap-2">
-            <Text className={label}>Host</Text>
+            <Text className="text-[13px] text-muted">Host</Text>
             <VoicePicker />
           </View>
           <View className="gap-2">
-            <Text className={label}>Guest</Text>
+            <Text className="text-[13px] text-muted">Guest</Text>
             <VoicePicker value={guestVoice} onChange={setGuestVoice} />
           </View>
         </>
       ) : (
         <View className="gap-2">
-          <Text className={label}>Voice</Text>
+          <Text className="text-[13px] text-muted">Voice</Text>
           <VoicePicker />
         </View>
       )}
 
       <View className="gap-2">
-        <Text className={label}>Speed</Text>
+        <Text className="text-[13px] text-muted">Speed</Text>
         <View className="flex-row flex-wrap gap-2">
           {SPEEDS.map((item) => (
             <Chip key={item} label={`${item}×`} selected={speed === item} onPress={() => setSpeed(item)} />
@@ -130,11 +128,11 @@ export default function Record() {
       </View>
 
       <View className="flex-row justify-between">
-        <Text className={label}>About {Math.round(estimateSeconds(project.word_count) / speed)}s long</Text>
-        <Text className={label}>{usage.data ? `Uses 1 of ${usage.data.left} left this month` : " "}</Text>
+        <Text className="text-[13px] text-muted">About {Math.round(estimateSeconds(project.word_count) / speed)}s long</Text>
+        <Text className="text-[13px] text-muted">{usage.data ? `Uses 1 of ${usage.data.left} left this month` : " "}</Text>
       </View>
       {lineByLine && (
-        <Text className={label}>A cloned voice records the dialogue one line at a time, so it takes a little longer.</Text>
+        <Text className="text-[13px] text-muted">A cloned voice records the dialogue one line at a time, so it takes a little longer.</Text>
       )}
 
       <Pressable

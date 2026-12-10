@@ -20,7 +20,6 @@ import type { Voice } from "@/lib/services/voices";
 import { ACCENTS, findLibraryVoice, LIBRARY_VOICES, type Accent, type LibraryVoice } from "@/lib/voices";
 import { useStudioStore } from "@/store/studio-store";
 
-const label = "text-[13px] text-muted";
 const listCard = "mx-4 overflow-hidden rounded-card border border-line bg-card";
 
 // Fills a big voice card with its picture (a library voice's avatar or a clone's photo), fading into the
@@ -151,7 +150,7 @@ export default function Voices() {
           </Pressable>
         </View>
 
-        <Text className={`${label} px-5`}>Tap play to hear each voice</Text>
+        <Text className="px-5 text-[13px] text-muted">Tap play to hear each voice</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-2.5 px-4">
           {/* Until you've cloned, your card is the way in */}
           {!shownClone && (
@@ -203,7 +202,7 @@ export default function Voices() {
 
         <View className="flex-row items-baseline justify-between px-5 pt-3">
           <Text className="text-lg font-bold text-ink">Your voices</Text>
-          <Text className={label}>{pro ? `${clones.length} · Pro, unlimited` : `${clones.length} of ${limits.clonedVoices}`}</Text>
+          <Text className="text-[13px] text-muted">{pro ? `${clones.length} · Pro, unlimited` : `${clones.length} of ${limits.clonedVoices}`}</Text>
         </View>
 
         <View className={listCard}>
@@ -225,7 +224,7 @@ export default function Voices() {
                     <SymbolView name={{ ios: "checkmark.circle.fill", android: "check_circle" }} size={16} tintColor={colors.accent} />
                   )}
                 </View>
-                <Text className={label}>Cloned · {format(clone.created_at, "d MMM")}</Text>
+                <Text className="text-[13px] text-muted">Cloned · {format(clone.created_at, "d MMM")}</Text>
               </View>
               <PlayButton
                 playing={preview.playingId === clone.id}
@@ -248,14 +247,14 @@ export default function Voices() {
             </View>
             <View className="flex-1 gap-0.5">
               <Text className="text-[15px] font-bold text-accent">{clones.length ? "Clone another voice" : "Clone your voice"}</Text>
-              {!clones.length && <Text className={label}>About 20 seconds of you reading aloud</Text>}
+              {!clones.length && <Text className="text-[13px] text-muted">About 20 seconds of you reading aloud</Text>}
             </View>
           </Pressable>
         </View>
 
         <View className="flex-row items-baseline justify-between px-5 pt-3">
           <Text className="text-lg font-bold text-ink">Library voices</Text>
-          <Text className={label}>{pro ? "All unlocked" : `${freeCount} free · ${LIBRARY_VOICES.length - freeCount} with Pro`}</Text>
+          <Text className="text-[13px] text-muted">{pro ? "All unlocked" : `${freeCount} free · ${LIBRARY_VOICES.length - freeCount} with Pro`}</Text>
         </View>
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-1.5 px-4">
@@ -290,7 +289,7 @@ export default function Voices() {
                     <SymbolView name={{ ios: "checkmark.circle.fill", android: "check_circle" }} size={16} tintColor={colors.accent} />
                   )}
                 </View>
-                <Text className={label}>
+                <Text className="text-[13px] text-muted">
                   {voice.style} · {voice.accent} {voice.gender.toLowerCase()}
                 </Text>
               </View>
