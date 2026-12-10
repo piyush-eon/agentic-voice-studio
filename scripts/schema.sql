@@ -31,11 +31,6 @@ create policy "Users can update own row"
 on users for update
 using (clerk_id = auth.jwt()->>'sub');
 
--- Deleting the row removes everything below through "on delete cascade"
-create policy "Users can delete own row"
-on users for delete
-using (clerk_id = auth.jwt()->>'sub');
-
 -- ── Projects ─────────────────────────────────────────────────────────────
 -- One voice-over: what the user asked for and the current script.
 

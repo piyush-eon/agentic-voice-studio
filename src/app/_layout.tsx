@@ -79,7 +79,6 @@ function RootNavigator() {
         <Stack.Screen name="generation/[id]" options={{ presentation: "modal" }} />
         <Stack.Screen name="clone" options={{ presentation: "modal" }} />
         <Stack.Screen name="record" options={sheet} />
-        <Stack.Screen name="edit-profile" options={sheet} />
         <Stack.Screen name="enable-biometrics" options={sheet} />
       </Stack.Protected>
 

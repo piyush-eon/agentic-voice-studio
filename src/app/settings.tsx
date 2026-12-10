@@ -30,7 +30,6 @@ import { useVoicesQuery } from "@/hooks/queries/use-voices-query";
 import { useBiometrics } from "@/hooks/use-biometrics";
 import { usePlan } from "@/hooks/use-plan";
 import { useUpgrade } from "@/hooks/use-upgrade";
-import { useSupabase } from "@/hooks/use-supabase";
 import { isCanceled } from "@/lib/biometrics";
 import { messageFor } from "@/lib/errors";
 import { askForNotifications, notificationsEnabled } from "@/lib/notifications";
@@ -49,7 +48,6 @@ export default function Settings() {
   const { pro } = usePlan();
   const upgrade = useUpgrade();
   const biometrics = useBiometrics();
-  const supabase = useSupabase();
   const queryClient = useQueryClient();
   const usage = useUsageQuery();
   const month = useMonthStatsQuery();
@@ -134,27 +132,6 @@ export default function Settings() {
     },
   });
 
-  const deleteAccount = async () => {
-    try {
-      // Revoke this phone's credential while the session still exists
-      if (biometrics.status.state === "on") await biometrics.turnOff().catch(() => {});
-      // Remove their data first; every other table cascades from the users row
-      const { error } = await supabase.from("users").delete().eq("clerk_id", user!.id);
-      if (error) throw error;
-      // Ending the session sends the root layout back to sign-in
-      await user?.delete();
-      queryClient.clear();
-    } catch (error) {
-      Alert.alert("Couldn't delete your account", messageFor(error));
-    }
-  };
-
-  const confirmDelete = () =>
-    Alert.alert("Delete your account?", "Your account and everything in it will be removed. This can't be undone.", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Delete", style: "destructive", onPress: deleteAccount },
-    ]);
-
   const logOut = async () => {
     await signOut();
     // Drop the cached data so the next account to sign in on this phone starts clean
@@ -232,13 +209,6 @@ export default function Settings() {
           </Pressable>
           <Text className="text-xl font-extrabold text-ink">{fullName}</Text>
           <Text className="text-sm text-muted">{email}</Text>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.push("/edit-profile")}
-            className="mt-2 rounded-button bg-accent-soft px-4 py-2 active:opacity-80"
-          >
-            <Text className="text-[15px] font-bold text-accent">Edit profile</Text>
-          </Pressable>
         </View>
 
         {/* This month's stats in one card, split by thin dividers */}
@@ -300,16 +270,9 @@ export default function Settings() {
           <Pressable
             accessibilityRole="button"
             onPress={confirmSignOut}
-            className="min-h-[52px] justify-center border-b border-line px-3.5 active:bg-card-muted"
-          >
-            <Text className="text-base font-semibold text-accent">Sign out</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            onPress={confirmDelete}
             className="min-h-[52px] justify-center px-3.5 active:bg-card-muted"
           >
-            <Text className="text-base font-semibold text-danger">Delete account</Text>
+            <Text className="text-base font-semibold text-accent">Sign out</Text>
           </Pressable>
         </SettingsGroup>
 
