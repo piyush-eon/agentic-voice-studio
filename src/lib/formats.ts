@@ -35,7 +35,7 @@ export const FORMATS = [
 
 export type ProjectFormat = (typeof FORMATS)[number]["value"];
 
-// Projects made before formats existed are stored as VOICEOVER and treated as Shorts
+// An unknown value falls back to the first format, Short
 export function findFormat(value: string) {
   return FORMATS.find((format) => format.value === value) ?? FORMATS[0];
 }

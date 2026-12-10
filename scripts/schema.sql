@@ -7,6 +7,15 @@
 -- We store what the agent produces (the script and the audio) and the Studio
 -- chat around it, so a project reopens with its conversation.
 
+-- ── Enums ────────────────────────────────────────────────────────────────
+-- The fixed values a few columns can hold; Postgres rejects anything else.
+
+create type project_format as enum ('SHORT', 'EXPLAINER', 'NARRATION', 'STORY', 'AD', 'PODCAST_INTRO'); -- src/lib/formats.ts
+create type project_status as enum ('DRAFT', 'APPROVED');
+create type message_role as enum ('user', 'assistant');
+create type generation_status as enum ('PENDING', 'RUNNING', 'DONE', 'FAILED');
+create type usage_kind as enum ('CHAT', 'TTS', 'CLONE');
+
 -- ── Users ────────────────────────────────────────────────────────────────
 
 create table users (
@@ -39,10 +48,10 @@ create table projects (
   user_id text not null references users(clerk_id) on delete cascade,
   title text not null default 'Untitled',
   brief text not null default '', -- the user's first request, kept for revisions
-  format text not null default 'VOICEOVER', -- 'SHORT' | 'EXPLAINER' | 'NARRATION' | 'STORY' | 'AD' | 'PODCAST_INTRO' (src/lib/formats.ts)
+  format project_format not null default 'SHORT',
   target_seconds integer not null default 30, -- the length meter and word budget
   speakers smallint not null default 1, -- 1, or 2 for a Host and Guest dialogue (any format)
-  status text not null default 'DRAFT', -- 'DRAFT' | 'APPROVED'
+  status project_status not null default 'DRAFT',
   script text not null default '',
   turns jsonb, -- dialogue only: [{ speaker: 'Host' | 'Guest', text }]
   word_count integer not null default 0,
@@ -67,7 +76,7 @@ create table messages (
   id uuid default gen_random_uuid() primary key,
   user_id text not null references users(clerk_id) on delete cascade,
   project_id uuid not null references projects(id) on delete cascade,
-  role text not null, -- 'user' | 'assistant'
+  role message_role not null,
   content text not null,
   created_at timestamp with time zone default now()
 );
@@ -111,7 +120,7 @@ create table generations (
   voice text not null, -- a library voice key or a voices.id (the Host's, for a dialogue)
   script text not null,
   turns jsonb, -- dialogue only: [{ speaker, voice, text }], each line with its voice
-  status text not null default 'PENDING', -- 'PENDING' | 'RUNNING' | 'DONE' | 'FAILED'
+  status generation_status not null default 'PENDING',
   model text,
   generation_id text, -- OpenRouter's id, used to look up the cost
   cost_usd numeric,
@@ -135,7 +144,7 @@ with check (user_id = auth.jwt()->>'sub');
 create table usage_events (
   id uuid default gen_random_uuid() primary key,
   user_id text not null references users(clerk_id) on delete cascade,
-  kind text not null, -- 'CHAT' | 'TTS' | 'CLONE'
+  kind usage_kind not null,
   model text,
   cost_usd numeric not null default 0,
   created_at timestamp with time zone default now()

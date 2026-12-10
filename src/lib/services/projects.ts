@@ -9,8 +9,7 @@ export type Project = {
   user_id: string;
   title: string;
   brief: string;
-  // A format from lib/formats.ts; VOICEOVER on projects made before formats existed
-  format: ProjectFormat | "VOICEOVER";
+  format: ProjectFormat;
   target_seconds: number;
   // 1, or 2 for a Host and Guest dialogue
   speakers: 1 | 2;
